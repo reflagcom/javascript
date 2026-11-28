@@ -74,7 +74,7 @@ The SDK doesn't check object fields or fill in missing fields from your default.
 
 `getFlags(context)` returns an object mapping flag keys to values.
 
-Each read records a check, which Reflag uses for exposure counts and debugging.
+Each read records a check. Reflag uses checks for exposure counts, and they show up in the Event Log, which helps with debugging.
 
 ## Bind a client to a request
 
