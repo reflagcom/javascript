@@ -162,7 +162,7 @@ Mount this listener under a React Native provider. Context prop changes and `use
 - Replace remote-config wrappers with authored multivariate flags and positional JSON defaults.
 - Use `useFlagSuspense`, not `useFlag(key, { suspense: true })`, for readiness-waiting reads.
 - Remove `fallbackFlags` and pass a default to each read instead, such as `useFlag("huddles", true)`. The default is returned whenever the flag has no value.
-- If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data at the same time as the app.
+- If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time.
 - Rebuild against matching React Native/React/Browser v2 packages and regenerate legacy declarations.
 
 The [Expo](https://github.com/reflagcom/javascript/tree/main/packages/react-native-sdk/dev/expo) and [bare React Native](https://github.com/reflagcom/javascript/tree/main/packages/react-native-sdk/dev/bare-rn) examples use the v2 React Native APIs. OpenFeature providers are separate integrations and do not gain v2 support from this migration.

@@ -147,4 +147,4 @@ Use `track(eventName, attributes?)`, `feedback(payload)` and `requestFeedback({ 
 - Remove `fallbackFlags` and pass a default to each read instead, such as `getFlag("huddles", true)`. The default is returned whenever the flag has no value.
 - Replace wrapper overrides with `setFlagOverride(key, value)`; undefined clears, null is a value.
 - `getFlags()` now returns values and registers checks. Tooling should use `getFlagResults()`.
-- Upgrade both ends of bootstrap to v2. Old Browser/framework clients remain incompatible with v2 bootstrap.
+- If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time.
