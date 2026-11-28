@@ -54,7 +54,7 @@ Without a default, a read expects a Boolean and returns `false` if the flag is m
 
 The SDK doesn't check object fields or fill in missing fields from your default.
 
-Each read records a check, which Reflag uses for exposure counts and debugging. Track usage with `useTrack()`. `useIsLoading()` returns whether flags are still loading.
+Each read records a check. Reflag uses checks for exposure counts, and they show up in the Event Log, which helps with debugging. Track usage with `useTrack()`. `useIsLoading()` returns whether flags are still loading.
 
 ## Suspense
 
