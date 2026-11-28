@@ -104,13 +104,13 @@ Registered flags get autocompletion for their keys and type checks for the defau
 
 ## Bootstrap and SSR
 
-On the server, use Node SDK v2:
+Get the bootstrap data from the Node.js SDK on your server:
 
 ```ts
 const flags = serverClient.getFlagsForBootstrap(context);
 ```
 
-Pass the **entire** safe, serialized envelope to the client provider:
+Pass the whole object to `ReflagBootstrappedProvider`:
 
 ```tsx
 import { ReflagBootstrappedProvider } from "@reflag/react-sdk";
@@ -120,9 +120,9 @@ import { ReflagBootstrappedProvider } from "@reflag/react-sdk";
 </ReflagBootstrappedProvider>;
 ```
 
-The envelope includes `protocolVersion: 2`, context, evaluated flag results and optional `flagStateVersion`. V1 bootstrap is rejected. Use a snapshot version for live updates; later refreshes use browser-visible context. Disable live updates if later browser evaluation must not replace server-only results. Requesting missing opt-in metadata still makes a browser-side request even when live updates are disabled.
+Flags are then available immediately, without a network request. With live updates on, later refreshes evaluate flags using the browser's context, so values that depend on server-only attributes can change. Set `enableLiveFlagUpdates={false}` if they must not.
 
-For a pre-existing Browser v2 client, use `<ReflagClientProvider client={client}>`. The provider does not own its lifecycle; initialize/stop externally, except that a suspending read can start on-demand initialization.
+To use a client you create yourself, pass it to `ReflagClientProvider`. Your app is then responsible for initializing and stopping it.
 
 ## Context, loading and events
 

@@ -101,11 +101,11 @@ Overrides apply after server evaluation and do not rewrite authored dependency r
 
 ## Server bootstrap
 
-Generate the full payload with **Node SDK v2** on your server:
+Get the bootstrap data from the Node.js SDK on your server:
 
 ```ts
 const bootstrappedState = serverClient.getFlagsForBootstrap(context);
-// Send via your framework's safe JSON/hydration mechanism.
+// Serialize this into the page with your framework's usual mechanism.
 ```
 
 ```ts
@@ -114,7 +114,7 @@ await reflag.initialize();
 const enabled = reflag.getFlag("release");
 ```
 
-The payload includes `protocolVersion: 2`, context, evaluated diagnostics/selections and an optional snapshot version. V1 payloads and the old `bootstrappedFlags` option are rejected. Preserve the entire envelope; do not pass just its `flags` property. A version is required for bootstrapped live updates. Later refreshes use browser-visible context and can differ from server-only evaluation; disable live updates when that is inappropriate. Requesting missing opt-in metadata still makes a browser-side request even when live updates are disabled.
+Pass the whole object, not just its `flags`. Flags are then available immediately, without a network request. With live updates on, later refreshes evaluate flags using the browser's context, so values that depend on server-only attributes can change. Set `enableLiveFlagUpdates: false` if they must not.
 
 ## End-user opt-in
 

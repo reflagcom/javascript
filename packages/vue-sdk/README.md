@@ -72,7 +72,7 @@ A context change clears old values while fetching. Late responses for previous c
 
 ## Bootstrap
 
-On the server, use Node SDK v2 and your framework's safe serialization mechanism:
+Get the bootstrap data from the Node.js SDK on your server, and serialize it into the page with your framework's usual mechanism:
 
 ```ts
 const flags = serverClient.getFlagsForBootstrap(context);
@@ -84,9 +84,9 @@ const flags = serverClient.getFlagsForBootstrap(context);
 </ReflagBootstrappedProvider>
 ```
 
-Pass the entire envelope (`protocolVersion: 2`, context, evaluated flags and optional snapshot version). Legacy v1 bootstrap is rejected. A snapshot version is required for live updates. Later refreshes use browser-visible context, so disable live updates when they must not replace server-only evaluations. Requesting missing opt-in metadata still makes a browser-side request even when live updates are disabled.
+Pass the whole object to `ReflagBootstrappedProvider`. Flags are then available immediately, without a network request. With live updates on, later refreshes evaluate flags using the browser's context, so values that depend on server-only attributes can change. Set `:enable-live-flag-updates="false"` if they must not.
 
-`ReflagClientProvider` accepts an externally initialized Browser v2 client. Its lifecycle belongs to the application.
+To use a client you create yourself, pass it to `ReflagClientProvider`. Your app is then responsible for initializing and stopping it.
 
 ## Opt-in, tracking and feedback
 

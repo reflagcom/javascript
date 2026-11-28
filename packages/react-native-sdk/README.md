@@ -75,9 +75,9 @@ function Huddles() {
 
 A missing flag uses its default after initialization rather than suspending forever. Provider `suspense` and `useOptInFlags({ suspense: true })` control opt-in metadata loading, not ordinary flag reads. An object passed as `useFlag`'s second argument is a JSON default, not loading options.
 
-## Bootstrap from Node v2
+## Bootstrap from the server
 
-Produce the envelope on your server using Node SDK v2:
+Get the bootstrap data from the Node.js SDK on your server:
 
 ```ts
 const flags = serverClient.getFlagsForBootstrap({
@@ -86,7 +86,7 @@ const flags = serverClient.getFlagsForBootstrap({
 });
 ```
 
-Pass the complete serialized envelope to the React Native provider:
+Pass the whole object to `ReflagBootstrappedProvider`:
 
 ```tsx
 import { ReflagBootstrappedProvider } from "@reflag/react-native-sdk";
@@ -99,9 +99,9 @@ import { ReflagBootstrappedProvider } from "@reflag/react-native-sdk";
 </ReflagBootstrappedProvider>;
 ```
 
-The envelope contains `protocolVersion: 2`, context, evaluated flags and an optional snapshot version. Legacy v1 bootstrap is rejected. Live updates require a snapshot version. Later refreshes use app-visible context and may differ from server evaluation. Disable live updates when later client evaluation must not replace the server result. Requesting missing opt-in metadata still makes a client-side request even with live updates disabled.
+Flags are then available immediately, without a network request. With live updates on, later refreshes evaluate flags using the app's context, so values that depend on server-only attributes can change. Set `enableLiveFlagUpdates={false}` if they must not.
 
-`ReflagClientProvider` accepts an externally initialized matching v2 client. Its lifecycle and platform-adapter configuration belong to your application; the React Native convenience providers do not configure an external client.
+To use a client you create yourself, pass it to `ReflagClientProvider`. Your app is then responsible for initializing and stopping it, and for configuring its storage and live updates.
 
 ## Opt-in and feedback
 
