@@ -109,7 +109,7 @@ The envelope contains `protocolVersion: 2`, context, evaluated flags and an opti
 
 The toolbar and built-in feedback UI are web-only and disabled by default. Use your own React Native feedback UI with `useSendFeedback()` or `client.feedback()`; enabling a web UI option does not make it React Native-compatible.
 
-`enableTracking: false` disables checks and ordinary tracking. Offline mode skips HTTP/tracking; set fallback values such as `fallbackFlags={{ huddle: true, settings: { mode: "offline" } }}`.
+`enableTracking: false` disables checks and ordinary tracking. `fallbackFlags` sets the values flags return when the app has no flag data, either in offline mode or when the first fetch fails and nothing is cached: `fallbackFlags={{ huddle: true, settings: { mode: "offline" } }}`. Offline mode also skips all requests and tracking.
 
 ## Optional key registration
 
