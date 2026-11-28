@@ -26,7 +26,7 @@ Provider options forward Browser SDK settings, including `logger`, `debug`, `ena
 import { useFlag, useTrack } from "@reflag/react-sdk";
 
 function Huddles() {
-  const enabled = useFlag("huddles"); // boolean, implicit false
+  const enabled = useFlag("huddles"); // true or false
   const settings = useFlag("huddle-settings", { maxParticipants: 10 });
   const track = useTrack();
   if (!enabled) return null;
@@ -38,18 +38,20 @@ function Huddles() {
 }
 ```
 
-Bare reads return Boolean/false, including while initial data is unavailable. A default sets the return type, even without generated declarations:
+Pass a default to read other values. The default sets the return type:
 
 ```ts
 useFlag("model", "quick"); // string
 useFlag("limit", 10); // number
 useFlag("settings", { model: "quick" }); // { model: string }
-useFlag("nullable-settings", null); // FlagValue: arbitrary JSON
+useFlag("anything", null); // any JSON value
 ```
 
-Non-null defaults enforce only the top-level JSON category (Boolean/number/string/array/object). Mismatches return the default and warn without logging the payload. Explicit null accepts authored null and all other JSON; missing values return null. Accepted false, zero and empty strings are preserved. Nested fields/elements are not schema-validated. Values/defaults are independent mutable copies; readonly defaults are accepted.
+Without a default, a read expects a Boolean and returns `false` if the flag is missing or isn't a Boolean. With a default, the read returns the default while flags load, or if the flag is missing or has a different JSON type. Pass `null` to accept any JSON value, then check its type before using it.
 
-`useFlag` never suspends. Its second argument is **payload data**, not `{ suspense: ... }` options; ordinary JSON has no reserved keys. Use the dedicated hook below for suspension. Use `useIsLoading()` or the provider's `loadingComponent` when you need an explicit loading UI.
+The SDK doesn't check object fields or fill in missing fields from your default.
+
+`useFlag()` never suspends. To wait for flags with Suspense, use `useFlagSuspense()`. For a loading UI, use `useIsLoading()` or the provider's `loadingComponent`.
 
 ## `useFlagSuspense(key, defaultValue?)`
 
@@ -67,15 +69,15 @@ function Model() {
 </Suspense>;
 ```
 
-This hook has the same Boolean/default-based return types. It waits for initialization before reading. Once initialization settles, missing flags return their default rather than suspending forever. Bootstrap values can render immediately. Suspended attempts do not register a root read before data is ready.
+It takes the same arguments as `useFlag()` and suspends until flags have loaded. If a flag is missing once they have, it returns the default.
 
-The provider's existing `suspense` prop continues to configure **`useOptInFlags` only**. It does not change `useFlag`; `useFlagSuspense` is explicit.
+The provider's `suspense` prop applies only to `useOptInFlags()`.
 
 ## Checks and usage tracking
 
-A completed getter/hook read registers its requested-root check immediately, even if the value is ignored. Actual delivery remains buffered and identity-aware rate-limited by the Browser SDK. Checks contain selected variant/source/snapshot identity, not payloads. Defaults, category mismatches and local overrides never invent authored selections. Diagnostic/bootstrap inspection registers no checks.
+Each read records a check, which Reflag uses for launch monitoring.
 
-Application usage and feedback remain separate hooks:
+Track usage and collect feedback with separate hooks:
 
 ```ts
 const track = useTrack();

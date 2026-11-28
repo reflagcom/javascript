@@ -30,7 +30,7 @@ Use only publishable keys in the app, never server secret keys. React Native pro
 
 ## Read flags and track usage
 
-`useFlag(key)` returns a **Boolean**, with false while initializing or when missing. A positional JSON default requests a matching top-level value category:
+Pass a flag key to check whether it's enabled, or add a default to read another value:
 
 ```tsx
 import { Button } from "react-native";
@@ -50,13 +50,15 @@ function StartHuddleButton() {
 }
 ```
 
-A default sets the return type, even without generated declarations. Accepted false, zero, empty strings and null are not replaced by truthy fallbacks. Explicit `null` requests arbitrary JSON; `undefined` retains the Boolean-first behavior. Returned JSON values are independent copies. Defaults check top-level categories, not nested runtime schemas.
+Without a default, a read expects a Boolean and returns `false` if the flag is missing or isn't a Boolean. With a default, the read returns the default while flags load, or if the flag is missing or has a different JSON type. Pass `null` to accept any JSON value, then check its type before using it.
 
-Reading registers root checks immediately; application usage remains separate through `useTrack()`. `useClient().getFlags()` returns all flag values. `useIsLoading()` reports readiness separately.
+The SDK doesn't check object fields or fill in missing fields from your default.
+
+Each read records a check, which Reflag uses for launch monitoring. Track usage with `useTrack()`. `useIsLoading()` returns whether flags are still loading.
 
 ## Suspense
 
-Ordinary `useFlag` never suspends, even inside a provider with `suspense` enabled. Use `useFlagSuspense` to wait for initialization:
+`useFlag()` never suspends. To wait for flags with Suspense, use `useFlagSuspense()`:
 
 ```tsx
 import { Suspense } from "react";
@@ -73,7 +75,7 @@ function Huddles() {
 </Suspense>;
 ```
 
-A missing flag uses its default after initialization rather than suspending forever. Provider `suspense` and `useOptInFlags({ suspense: true })` control opt-in metadata loading, not ordinary flag reads. An object passed as `useFlag`'s second argument is a JSON default, not loading options.
+If a flag is missing once flags have loaded, it returns the default. The provider's `suspense` prop applies only to `useOptInFlags()`.
 
 ## Bootstrap from the server
 

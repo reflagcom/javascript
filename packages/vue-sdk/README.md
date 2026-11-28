@@ -31,7 +31,7 @@ Provider options forward Browser settings, including cache/storage, offline/trac
 <script setup lang="ts">
 import { useFlag, useIsLoading, useTrack } from "@reflag/vue-sdk";
 
-const enabled = useFlag("huddles"); // ShallowRef<boolean>; implicit false
+const enabled = useFlag("huddles"); // ShallowRef<boolean>
 const settings = useFlag("huddle-settings", { maxParticipants: 10 });
 const isLoading = useIsLoading();
 const track = useTrack();
@@ -46,26 +46,28 @@ const track = useTrack();
 </template>
 ```
 
-Vue unwraps refs in templates; use `.value` in script. This is a **Vue ref**, not a flag wrapper. There are no `.isEnabled`, `.config`, flag `.track()` or flag loading fields.
+`useFlag()` returns a ref. Vue unwraps it in templates; use `.value` in script.
 
 ```ts
 useFlag("release"); // ShallowRef<boolean>
 useFlag("model", "quick"); // ShallowRef<string>
 useFlag("limit", 10); // ShallowRef<number>
 useFlag("settings", { model: "quick" }); // ShallowRef<{ model: string }>
-useFlag("nullable-settings", null); // ShallowRef<FlagValue>
+useFlag("anything", null); // ShallowRef<FlagValue>, any JSON value
 ```
 
-Defaults are positional JSON; literals widen without generated types. Non-null defaults require the same top-level category (Boolean/number/string/array/object), otherwise the default is returned with a payload-safe warning. Null explicitly accepts arbitrary JSON, including authored null; missing returns null. Valid false/zero/empty strings are preserved. Nested payload schemas are not validated by the SDK. Returned values/defaults are independent copies; readonly defaults are accepted.
+Without a default, a read expects a Boolean and returns `false` if the flag is missing or isn't a Boolean. With a default, the read returns the default while flags load, or if the flag is missing or has a different JSON type. Pass `null` to accept any JSON value, then check its type before using it.
 
-The ref updates when evaluated flags change. A composable read registers the requested root through the Browser SDK, even if its result is ignored; refresh-driven rereads are identity-aware rate-limited and delivered in batches. Diagnostics/bootstrap inspection register none. Checks carry genuine selected key/source/snapshot identity, never payloads or invented selections for defaults/overrides.
+The SDK doesn't check object fields or fill in missing fields from your default.
+
+The ref updates when flag values change. Each read records a check, which Reflag uses for launch monitoring.
 
 ## Loading, context and client access
 
 - `useIsLoading()` returns a Boolean ref for provider loading; the `#loading` slot and `initialLoading` control initial presentation.
 - `useUpdateUser()`, `useUpdateCompany()` and `useUpdateOtherContext()` return async shallow-update functions.
 - `useClient()` exposes the Browser client, including `setContext(context)`, `refresh()` and `setFlagOverride(key, value)`. Undefined clears an override; null is a JSON override.
-- `getFlags()` returns all flag values and records a check for each. Use `getFlagResults()` for tooling without checks.
+- `getFlags()` returns all flag values and records a check for each.
 - `useOnEvent(type, handler, client?)` subscribes on mount and unsubscribes on unmount. An external client may be supplied explicitly.
 
 A context change clears old values while fetching. Late responses for previous contexts or lower snapshot versions cannot replace accepted state. V2 cache/override storage is isolated from v1. Browser fetching uses `/flags/evaluated` and never re-evaluates/caches dependencies locally.

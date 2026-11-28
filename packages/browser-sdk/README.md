@@ -29,29 +29,24 @@ Use only a **publishable** key in a browser. Secret keys belong on your server.
 ## Read flags
 
 ```ts
-reflag.getFlag("release"); // boolean; missing/mismatched -> false
+reflag.getFlag("huddles"); // true or false
 reflag.getFlag("model", "quick"); // string
 reflag.getFlag("limit", 10); // number
-reflag.getFlag("settings", { model: "quick" });
-reflag.getFlag("nullable-settings", null); // FlagValue (arbitrary JSON)
+reflag.getFlag("settings", { model: "quick" }); // { model: string }
+reflag.getFlag("anything", null); // any JSON value
 ```
 
-- Defaults are positional JSON values; generation is not required for useful types. Primitive literals widen, and readonly defaults are accepted.
-- A non-null default accepts only the same **top-level JSON category**: Boolean, number, string, array or object. A mismatch warns without logging the payload and returns the default. A bare read can never return a truthy object.
-- Explicit `null` accepts any JSON value, including authored null. Missing values return null.
-- Falsy selected values (`false`, `0`, `""`, null) are preserved when accepted by the requested category.
-- Object fields and array elements are **not schema-validated**. Validate untrusted/nested payloads in your application.
-- Values and defaults are returned as independent mutable copies. There are no reserved JSON property names.
+Without a default, a read expects a Boolean and returns `false` if the flag is missing or isn't a Boolean. With a default, the read returns the default while flags load, or if the flag is missing or has a different JSON type. Pass `null` to accept any JSON value, then check its type before using it.
 
-`getFlags()` returns a record of flag values (entries may be undefined) and registers checks for its returned roots. `getFlagResults()` returns owned evaluated diagnostics **without checks**; it is intended for tooling, not ordinary application reads. `getFlagsForBootstrap()` serializes protocol-v2 evaluated state without checks.
+The SDK doesn't check object fields or fill in missing fields from your default.
 
-## Checks and delivery
+`getFlags()` returns all flag values as an object.
 
-Calling a getter registers a requested-root check immediately, even if its return value is ignored. There are no `.isEnabled`, `.config`, `.value` or flag `.track()` wrappers. Delivery remains buffered through `/bulk` and identity-aware rate-limited.
+## Checks
 
-A selected check carries the authored selected key as `evalResult`, its `sourceVersionId` and the available snapshot `flagStateVersion`. Payload equality is not identity: equal-valued selections or segment-only snapshot changes remain distinguishable on subsequent reads. Defaults, category mismatches, local overrides and static fallback values do not fabricate authored selections. Diagnostics and bootstrap serialization generate no checks. The server evaluates dependencies; fetching their results does not itself register reads.
+Each read records a check, which Reflag uses for launch monitoring. `getFlags()` records a check for every flag it returns.
 
-`enableTracking: false` disables checks and user/company/usage tracking. `offline: true` skips HTTP and tracking. `await reflag.stop()` flushes buffered events and closes the client's background transports.
+Set `enableTracking: false` to stop sending checks and events, or `offline: true` to skip all requests. `await reflag.stop()` sends pending events and closes the client's connections.
 
 ## Context, refresh and cache
 
