@@ -501,25 +501,26 @@ describe("React Native v2", () => {
     },
   );
 
-  test("offline native fallbacks and value overrides retain v2 direct-value semantics without HTTP", async () => {
+  test("offline reads return defaults and overrides without HTTP", async () => {
     let value: unknown;
     function Read() {
-      value = [useFlag("release"), useFlag("settings", null)];
+      value = [
+        useFlag("release", true),
+        useFlag("settings", { mode: "offline" }),
+      ];
       return null;
     }
     await mount(
-      <ReflagProvider
-        {...props}
-        offline
-        fallbackFlags={{ release: true, settings: { mode: "offline" } }}
-      >
+      <ReflagProvider {...props} offline>
         <CaptureClient />
         <Read />
       </ReflagProvider>,
     );
     await settle(() => expect(value).toEqual([true, { mode: "offline" }]));
-    await act(async () => latestClient().setFlagOverride("settings", null));
-    expect(value).toEqual([true, null]);
+    await act(async () =>
+      latestClient().setFlagOverride("settings", { mode: "override" }),
+    );
+    expect(value).toEqual([true, { mode: "override" }]);
     await act(async () =>
       latestClient().setFlagOverride("settings", undefined),
     );

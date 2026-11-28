@@ -68,13 +68,12 @@ export function NativeContracts() {
 }
 
 export const NativeOffline = (
+  <ReflagProvider publishableKey="synthetic" offline />
+);
+export const RemovedFallbacks = (
   <ReflagProvider
     publishableKey="synthetic"
-    offline
-    fallbackFlags={{ release: true, settings: { model: "quick" } }}
+    // @ts-expect-error fallbackFlags was removed; pass defaults to useFlag().
+    fallbackFlags={["release"]}
   />
-);
-// Boolean string-array shorthand remains supported by the shared v2 client.
-export const BooleanOffline = (
-  <ReflagProvider publishableKey="synthetic" fallbackFlags={["release"]} />
 );

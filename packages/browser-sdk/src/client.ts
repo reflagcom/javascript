@@ -13,13 +13,7 @@ import {
 } from "./feedback/feedback";
 import * as feedbackLib from "./feedback/ui";
 import { isValidBootstrapSnapshot } from "./flag/bootstrap";
-import {
-  CheckEvent,
-  FallbackFlagOverride,
-  FlagsClient,
-  OptInFlag,
-  RawFlags,
-} from "./flag/flags";
+import { CheckEvent, FlagsClient, OptInFlag, RawFlags } from "./flag/flags";
 import { isValidFlagStateVersion } from "./flag/flagStateVersion";
 import {
   FlagDefaultValue,
@@ -269,12 +263,6 @@ export type InitOptions = ReflagDeprecatedContext & {
    * Whether to enable offline mode. Defaults to `false`.
    */
   offline?: boolean;
-
-  /**
-   * Value-only startup fallbacks. An array enables the listed Boolean flags.
-   * Fallback values never identify an authored selection.
-   */
-  fallbackFlags?: string[] | Record<string, FallbackFlagOverride>;
 
   /**
    * Timeout in milliseconds when fetching flags
@@ -577,7 +565,6 @@ export class ReflagClient {
         staleTimeMs: opts.staleTimeMs,
         staleWhileRevalidate: opts.staleWhileRevalidate,
         timeoutMs: opts.timeoutMs,
-        fallbackFlags: opts.fallbackFlags,
         offline: this.config.offline,
         storage: opts.storage,
         enqueueBulkEvent: bulkQueue

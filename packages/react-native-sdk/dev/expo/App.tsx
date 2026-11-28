@@ -23,7 +23,7 @@ const isConfigured = publishableKey.length > 0;
 function FlagCard() {
   const client = useClient();
   const isLoading = useIsLoading();
-  const isEnabled = useFlag("expo-demo");
+  const isEnabled = useFlag("expo-demo", true);
   const track = useTrack();
 
   const [logs, setLogs] = useState<string[]>([]);
@@ -78,7 +78,6 @@ export default function App() {
         <ReflagProvider
           publishableKey={publishableKey || "demo"}
           offline={!isConfigured}
-          fallbackFlags={{ "expo-demo": true }}
           context={{
             user: { id: "expo-user", name: "Expo User" },
             other: { platform: "react-native" },

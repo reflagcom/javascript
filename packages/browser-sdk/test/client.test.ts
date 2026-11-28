@@ -323,15 +323,15 @@ describe("direct values and root checks", () => {
     });
   });
 
-  test("offline uses direct static fallbacks without fetching or tracking", async () => {
+  test("offline returns read defaults without fetching or tracking", async () => {
     const fetch = vi.spyOn(globalThis, "fetch");
-    const client = create({
-      offline: true,
-      fallbackFlags: { release: true, settings: { model: "offline" } },
-    });
+    const client = create({ offline: true });
     await client.initialize();
-    expect(client.getFlag("release")).toBe(true);
-    expect(client.getFlag("settings", null)).toEqual({ model: "offline" });
+    expect(client.getFlag("release")).toBe(false);
+    expect(client.getFlag("release", true)).toBe(true);
+    expect(client.getFlag("settings", { model: "offline" })).toEqual({
+      model: "offline",
+    });
     await client.stop();
     expect(fetch).not.toHaveBeenCalled();
   });
