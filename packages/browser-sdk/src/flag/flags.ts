@@ -835,7 +835,7 @@ export class FlagsClient {
   private async maybeFetchFlags(
     requestContextVersion = this.contextFetchVersion,
   ): Promise<FetchedFlagsResult> {
-    if (this.config.offline) return this.fallbackResult();
+    if (this.config.offline) return { flags: {} };
 
     const cacheKey = this.fetchParams().toString();
     const cachedItem = await this.cache.get(cacheKey);
@@ -886,10 +886,6 @@ export class FlagsClient {
         flags: this.fetchedFlags,
         flagStateVersion: this.fetchedFlagStateVersion,
       };
-    return this.fallbackResult();
-  }
-
-  private fallbackResult(): FetchedFlagsResult {
     return { flags: {} };
   }
 
