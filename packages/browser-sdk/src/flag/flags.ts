@@ -90,8 +90,6 @@ export type RawFlag = {
 };
 export type RawFlags = Record<string, RawFlag>;
 export type FlagValues = Record<string, FlagValue | undefined>;
-export type FallbackFlagOverride = FlagValue;
-type FallbackFlags = Record<string, FlagValue>;
 
 type Config = {
   timeoutMs: number;
@@ -189,7 +187,6 @@ type BootstrappedState = {
 
 type FlagsClientOptions = Partial<Config> & {
   bootstrappedState?: BootstrappedState;
-  fallbackFlags?: Record<string, FallbackFlagOverride> | string[];
   cache?: FlagCache;
   rateLimiter?: RateLimiter;
   storage?: StorageAdapter;
@@ -214,7 +211,6 @@ export class FlagsClient {
   private fetchedFlagsContextVersion = 0;
   private flagOverrides: FlagOverrides = {};
   private flags: RawFlags = {};
-  private fallbackFlags: FallbackFlags = {};
   private contextFetchVersion = 0;
   private optInMetadata: Record<string, RawFlagOptIn> = Object.create(null);
   private lastUpdatedOptInMetadata: Record<string, RawFlagOptIn> =
@@ -250,7 +246,6 @@ export class FlagsClient {
       bootstrappedState,
       cache,
       rateLimiter,
-      fallbackFlags,
       storage,
       enqueueBulkEvent,
       ...config
@@ -272,7 +267,6 @@ export class FlagsClient {
     this.cache =
       cache ??
       this.setupCache(this.config.staleTimeMs, this.config.expireTimeMs);
-    this.fallbackFlags = this.setupFallbackFlags(fallbackFlags);
 
     if (bootstrappedState) {
       if (!isValidBootstrapSnapshot(bootstrappedState)) {
@@ -896,19 +890,7 @@ export class FlagsClient {
   }
 
   private fallbackResult(): FetchedFlagsResult {
-    return {
-      flags: Object.fromEntries(
-        Object.entries(this.fallbackFlags).map(([key, value]) => [
-          key,
-          {
-            value: copyJSON(value),
-            resolved: false,
-            ruleResults: [],
-            errors: [],
-          },
-        ]),
-      ),
-    };
+    return { flags: {} };
   }
 
   /** Bootstrap may omit opt-in metadata. Fetch only the missing metadata without
@@ -1033,24 +1015,6 @@ export class FlagsClient {
       staleTimeMs,
       expireTimeMs,
     });
-  }
-
-  private setupFallbackFlags(
-    fallbackFlags?: Record<string, FallbackFlagOverride> | string[],
-  ) {
-    if (Array.isArray(fallbackFlags)) {
-      return fallbackFlags.reduce(
-        (acc, key) => {
-          acc[key] = true;
-          return acc;
-        },
-        {} as Record<string, FallbackFlagOverride>,
-      );
-    } else {
-      if (fallbackFlags !== undefined && !isFlagValue(fallbackFlags))
-        throw new Error("fallbackFlags must contain JSON values");
-      return copyJSON(fallbackFlags ?? {});
-    }
   }
 
   private fetchParams() {

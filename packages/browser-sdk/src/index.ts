@@ -37,7 +37,6 @@ export type {
 } from "./feedback/ui/types";
 export type {
   CheckEvent,
-  FallbackFlagOverride,
   FlagOverrides,
   FlagValues,
   EvaluationError,

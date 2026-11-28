@@ -209,7 +209,6 @@ describe("bootstrap visibility boundary", () => {
     async (mode) => {
       const h = harness(undefined, {
         offline: mode === "offline",
-        fallbackFlags: { fallback: privatePayload },
         flagOverrides: { override: privatePayload },
         ...(mode === "static"
           ? {
@@ -223,7 +222,7 @@ describe("bootstrap visibility boundary", () => {
       expect(h.client.getFlagsForBootstrap(context).flags).toEqual({});
       await h.client.initialize();
       expect(h.client.getFlags(context)).toMatchObject({
-        fallback: privatePayload,
+        ...(mode === "static" ? { fallback: privatePayload } : {}),
         override: privatePayload,
       });
       expect(h.client.getFlagsForBootstrap(context).flags).toEqual({});

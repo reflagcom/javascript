@@ -218,13 +218,6 @@ export class ReflagClient {
       );
     this.httpClient = options.httpClient ?? fetchClient;
     this.baseOverrides = normalizeOverrides(config.flagOverrides);
-    const fallbackFlags = Array.isArray(options.fallbackFlags)
-      ? Object.fromEntries(options.fallbackFlags.map((key) => [key, true]))
-      : (options.fallbackFlags ?? {});
-    ok(
-      isObject(fallbackFlags) && isFlagValue(fallbackFlags),
-      "fallbackFlags must contain JSON values",
-    );
     const flagsSyncMode =
       options.flagsSyncMode ??
       (options.cacheStrategy === "in-request"
@@ -240,7 +233,6 @@ export class ReflagClient {
     pushUrl.searchParams.delete("channels");
     this.config = {
       offline,
-      fallbackFlags,
       flagsFallbackProvider: options.flagsFallbackProvider,
       fallbackContext: {
         secretKeyHash: config.secretKey ? hashString(config.secretKey) : "",
@@ -575,10 +567,6 @@ export class ReflagClient {
       if (!collection.trackSelections)
         for (const [flagKey, result] of Object.entries(flags))
           flags[flagKey] = localResult(flagKey, result.value);
-    } else {
-      for (const [flagKey, value] of Object.entries(this.config.fallbackFlags))
-        if (key === undefined || key === flagKey)
-          flags[flagKey] = localResult(flagKey, value);
     }
     const overrides = this.overrideLayers.reduce(
       (current, layer) => ({ ...current, ...layer.overrides(context) }),

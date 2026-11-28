@@ -492,21 +492,11 @@ describe("v2 snapshots", () => {
     },
   );
 
-  test("falls back to unselected direct JSON after an initial HTTP failure", async () => {
-    const { client, get } = setup({
-      fallbackFlags: { settings: { model: "offline" }, false: false },
-    });
+  test("has no flags after an initial HTTP failure with nothing cached", async () => {
+    const { client, get } = setup();
     get.mockResolvedValue(Response.json({}, { status: 503 }));
     await client.initialize();
-    expect(client.getFlags()).toEqual({
-      settings: {
-        value: { model: "offline" },
-        resolved: false,
-        ruleResults: [],
-        errors: [],
-      },
-      false: { value: false, resolved: false, ruleResults: [], errors: [] },
-    });
+    expect(client.getFlags()).toEqual({});
   });
 
   test("storage failure does not discard a successful live response", async () => {

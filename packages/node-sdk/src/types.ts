@@ -201,8 +201,6 @@ export type ClientOptions = {
   apiBaseUrl?: string;
   logger?: Logger;
   logLevel?: LogLevel;
-  /** Value-only startup fallbacks. Prefer a complete saved collection. */
-  fallbackFlags?: TypedFlagKey[] | FlagOverrides;
   flagsFallbackProvider?: FlagsFallbackProvider;
   httpClient?: HttpClient;
   fetchTimeoutMs?: number;

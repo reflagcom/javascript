@@ -416,7 +416,7 @@ describe("check identity and context", () => {
   it.each(["singular", "batch"])(
     "records pre-initialization diagnostics at the time of a local %s read",
     async (read) => {
-      const h = harness(graph(), { fallbackFlags: { flag: true } });
+      const h = harness(graph(), { flagOverrides: { flag: true } });
       if (read === "singular") h.client.getFlag({}, "flag");
       else h.client.getFlags({});
       await h.client.initialize();
@@ -944,13 +944,6 @@ describe("atomic refresh and complete fallback snapshots", () => {
       expect(event).not.toHaveProperty("evalResult");
       expect(event).not.toHaveProperty("sourceVersionId");
     }
-  });
-  it("uses value-only configured fallbacks without an authored variant claim", async () => {
-    const h = harness({}, { fallbackFlags: { flag: false } });
-    await h.client.initialize();
-    expect(h.client.getFlag({}, "flag")).toBe(false);
-    await h.client.flush();
-    expect(h.checks()[0]).not.toHaveProperty("evalResult");
   });
   it("serializes fallback saves", async () => {
     let finish!: () => void;

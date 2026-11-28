@@ -137,7 +137,6 @@ describe("v2 option validation", () => {
     { secretKey: 123 },
     { flagOverrides: { flag: undefined } },
     { flagOverrides: null },
-    { fallbackFlags: { flag: NaN } },
     { flagsFallbackProvider: { load: () => undefined } },
     { logger: "not a logger" },
     { httpClient: false },

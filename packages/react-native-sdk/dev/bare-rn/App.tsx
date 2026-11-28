@@ -143,7 +143,7 @@ function RuntimeChecksCard() {
 function FlagCard() {
   const client = useClient();
   const isLoading = useIsLoading();
-  const isEnabled = useFlag("bare-rn-demo");
+  const isEnabled = useFlag("bare-rn-demo", true);
   const track = useTrack();
 
   useEffect(() => {
@@ -177,7 +177,6 @@ export default function App() {
         <ReflagProvider
           publishableKey={publishableKey || "demo"}
           offline={!isConfigured}
-          fallbackFlags={{ "bare-rn-demo": true }}
           context={{
             company: { id: "232" },
             user: { id: "bare-rn-user", name: "Bare RN User" },
