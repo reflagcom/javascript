@@ -4,7 +4,7 @@ import { getCopilotInstructions, getCursorRules } from "../services/rules.js";
 import { flagUrl } from "../utils/urls.js";
 
 describe("v2 workflow helpers", () => {
-  it("ships matching direct-value guidance for supported coding-agent formats", () => {
+  it("ships matching flag-read guidance for supported coding-agent formats", () => {
     const rules = getCopilotInstructions();
     expect(getCursorRules()).toContain(rules);
     expect(rules).toContain(
@@ -12,7 +12,8 @@ describe("v2 workflow helpers", () => {
     );
     expect(rules).toContain('client.getFlag(context, "huddles")');
     expect(rules).toContain("reflag flags types");
-    expect(rules).toContain("not nested schema validation");
+    expect(rules).toContain("doesn't check object fields");
+    expect(rules).not.toMatch(/direct-value|fallbackFlags:/i);
     expect(rules).not.toMatch(
       /client\.(isEnabled|getConfig|setContext|trackEvent)\(/,
     );
