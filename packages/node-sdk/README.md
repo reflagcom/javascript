@@ -131,6 +131,8 @@ fallbackProviders.static({
 });
 ```
 
+If no definitions are available at all, every read returns the default you passed to it.
+
 ## Overrides and tests
 
 Use offline mode and overrides to run tests without contacting Reflag:
