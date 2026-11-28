@@ -60,7 +60,7 @@ Without a default, a read expects a Boolean and returns `false` if the flag is m
 
 The SDK doesn't check object fields or fill in missing fields from your default.
 
-The ref updates when flag values change. Each read records a check, which Reflag uses for launch monitoring.
+The ref updates when flag values change. Each read records a check, which Reflag uses for exposure counts and debugging.
 
 ## Loading, context and client access
 

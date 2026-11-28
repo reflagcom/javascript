@@ -44,7 +44,7 @@ The SDK doesn't check object fields or fill in missing fields from your default.
 
 ## Checks
 
-Each read records a check, which Reflag uses for launch monitoring. `getFlags()` records a check for every flag it returns.
+Each read records a check, which Reflag uses for exposure counts and debugging. `getFlags()` records a check for every flag it returns.
 
 Set `enableTracking: false` to stop sending checks and events, or `offline: true` to skip all requests. `await reflag.stop()` sends pending events and closes the client's connections.
 

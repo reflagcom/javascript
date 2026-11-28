@@ -75,7 +75,7 @@ The provider's `suspense` prop applies only to `useOptInFlags()`.
 
 ## Checks and usage tracking
 
-Each read records a check, which Reflag uses for launch monitoring.
+Each read records a check, which Reflag uses for exposure counts and debugging.
 
 Track usage and collect feedback with separate hooks:
 
