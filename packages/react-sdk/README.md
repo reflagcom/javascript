@@ -151,6 +151,14 @@ Each entry includes the flag's `key`, `name`, `description` and whether the user
 
 Pass `{ suspense: true }` to `useOptInFlags()` to suspend until the list loads. It defaults to the provider's `suspense` prop.
 
-## Migration from v1
+## Migrating from v1
 
-Use `const enabled = useFlag(key)` instead of destructuring `.isEnabled`. Replace wrapper config access with an authored multivariate flag and positional default. Move `.track()` and `.requestFeedback()` to separate hooks. Remove `fallbackFlags` and pass a default to each read instead, such as `useFlag("huddles", true)`. Replace `useFlag(key, { suspense: true })` with `useFlagSuspense(key)`, and use `useIsLoading()` instead of a flag wrapper's loading property. If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time. If you generate type declarations, regenerate them with the v2 CLI.
+- `useFlag()` returns the flag's value: replace `const { isEnabled } = useFlag(key)` with `const enabled = useFlag(key)`.
+- Move remote config to a multivariate flag and read it with a default, such as `useFlag("model", "quick")`. Existing remote config isn't converted automatically.
+- Use `useTrack()` and `useRequestFeedback()` instead of the flag's `track()` and `requestFeedback()`.
+- Replace `useFlag(key, { suspense: true })` with `useFlagSuspense(key)`, and the flag's loading property with `useIsLoading()`.
+- Remove `fallbackFlags` and pass a default to each read instead, such as `useFlag("huddles", true)`.
+- If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time.
+- If you generate type declarations, regenerate them with the v2 CLI.
+
+See the [migration guide](https://docs.reflag.com/supported-languages/migrating-from-v1) for the full steps.

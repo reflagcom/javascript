@@ -130,12 +130,15 @@ Use `track(eventName, attributes?)`, `feedback(payload)` and `requestFeedback({ 
 
 `on(event, handler)` returns an unsubscribe function. Events include `stateUpdated`, `flagsUpdated`, `check`, `track`, `user`, `company` and `optInFlagsLoadingUpdated`.
 
-## Migration from v1
+## Migrating from v1
 
-- Replace `getFlag(key).isEnabled` with `getFlag(key)`.
-- Replace legacy remote config access with a separately authored multivariate flag and a positional default. Legacy config is **not** automatically converted into v2 values.
-- Move flag `.track()` / `.requestFeedback()` calls to ordinary client methods.
-- Remove `fallbackFlags` and pass a default to each read instead, such as `getFlag("huddles", true)`. The default is returned whenever the flag has no value.
-- Replace wrapper overrides with `setFlagOverride(key, value)`; undefined clears, null is a value.
-- `getFlags()` now returns values and registers checks. Tooling should use `getFlagResults()`.
+- `getFlag()` returns the flag's value: replace `getFlag(key).isEnabled` with `getFlag(key)`.
+- Move remote config to a multivariate flag and read it with a default, such as `getFlag("model", "quick")`. Existing remote config isn't converted automatically.
+- Use the client's `track()` and `requestFeedback()` instead of the flag's.
+- `setFlagOverride(key, value)` takes the value directly; pass `undefined` to remove an override.
+- `getFlags()` returns all flag values and records a check for each.
+- Remove `fallbackFlags` and pass a default to each read instead, such as `getFlag("huddles", true)`.
 - If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time.
+- If you generate type declarations, regenerate them with the v2 CLI.
+
+See the [migration guide](https://docs.reflag.com/supported-languages/migrating-from-v1) for the full steps.
