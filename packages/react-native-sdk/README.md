@@ -107,11 +107,11 @@ To use a client you create yourself, pass it to `ReflagClientProvider`. Your app
 
 ## Opt-in and feedback
 
-`useOptInFlags()` returns metadata and loading state; `useSetOptIn()` changes membership. Metadata arrives with ordinary `/flags/evaluated` responses, or on demand after bootstrap without replacing server-derived values. User/company grants stay independent. Successful mutations confirm versioned evaluation and membership in one refresh. Check the returned `Response.ok` and catch rejections: confirmation can fail after membership changed remotely, and skipped calls return undefined. Failed metadata loading settles without exposing an error; use `useClient().refresh()` to retry.
+`useOptInFlags()` returns the flags users can opt in to, and `useSetOptIn()` changes an opt-in. Each entry includes the flag's `key`, `name`, `description` and whether the user or company has opted in. User and company opt-ins are independent, and the user or company you opt in must have an `id`. `setOptIn()` resolves once the new flag values have loaded. Check `response.ok` and catch errors, as in the example. If the list fails to load, it stays empty; call `useClient().refresh()` to retry.
 
-The toolbar and built-in feedback UI are web-only and disabled by default. Use your own React Native feedback UI with `useSendFeedback()` or `client.feedback()`; enabling a web UI option does not make it React Native-compatible.
+The toolbar and built-in feedback UI are web-only and disabled by default. Collect feedback with your own UI and send it with `useSendFeedback()`.
 
-`enableTracking: false` disables checks and ordinary tracking. Offline mode skips all requests and tracking, and reads return their defaults.
+Set `enableTracking: false` to stop sending checks and events, or `offline` to skip all requests, and reads return their defaults.
 
 ## Optional key registration
 
