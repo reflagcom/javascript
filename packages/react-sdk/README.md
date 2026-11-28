@@ -1,8 +1,6 @@
 # Reflag React SDK v2
 
-Direct-value feature flags for React, backed by [Browser SDK v2](../browser-sdk/README.md).
-
-> Breaking prerelease: requires compatible v2 server endpoints and **Node SDK v2** for bootstrap. The v2 CLI generates direct-value declarations; regenerate legacy wrapper-shaped output when migrating. Useful default-based inference does not require generated declarations. React Native remains on published React/Browser v1 in this repository.
+Feature flags for React, built on the [Browser SDK](../browser-sdk/README.md).
 
 ## Setup
 
@@ -20,7 +18,7 @@ import { ReflagProvider } from "@reflag/react-sdk";
 </ReflagProvider>;
 ```
 
-Provider options forward Browser SDK settings, including `logger`, `debug`, `enableTracking`, `offline`, cache/fallback options, `toolbar`, `feedback`, `credentials` and API origins. A custom logger takes precedence over debug logging. Live updates default to true; set `enableLiveFlagUpdates={false}` to disable them.
+Provider options forward Browser SDK settings, including `logger`, `debug`, `enableTracking`, `offline`, cache options, `toolbar`, `feedback`, `credentials` and API origins. A custom logger takes precedence over debug logging. Live updates default to true; set `enableLiveFlagUpdates={false}` to disable them.
 
 ## `useFlag(key, defaultValue?)`
 
@@ -28,7 +26,7 @@ Provider options forward Browser SDK settings, including `logger`, `debug`, `ena
 import { useFlag, useTrack } from "@reflag/react-sdk";
 
 function Huddles() {
-  const enabled = useFlag("huddles"); // boolean, implicit false
+  const enabled = useFlag("huddles"); // true or false
   const settings = useFlag("huddle-settings", { maxParticipants: 10 });
   const track = useTrack();
   if (!enabled) return null;
@@ -40,18 +38,20 @@ function Huddles() {
 }
 ```
 
-Bare reads return Boolean/false, including while initial data is unavailable. A positional default infers widened direct types, even without generated declarations:
+Pass a default to read other values. The default sets the return type:
 
 ```ts
 useFlag("model", "quick"); // string
 useFlag("limit", 10); // number
 useFlag("settings", { model: "quick" }); // { model: string }
-useFlag("nullable-settings", null); // FlagValue: arbitrary JSON
+useFlag("anything", null); // any JSON value
 ```
 
-Non-null defaults enforce only the top-level JSON category (Boolean/number/string/array/object). Mismatches return the default and warn without logging the payload. Explicit null accepts authored null and all other JSON; missing values return null. Accepted false, zero and empty strings are preserved. Nested fields/elements are not schema-validated. Values/defaults are independent mutable copies; readonly defaults are accepted.
+Without a default, a read expects a Boolean and returns `false` if the flag is missing or isn't a Boolean. With a default, the read returns the default while flags load, or if the flag is missing or has a different JSON type. Pass `null` to accept any JSON value, then check its type before using it.
 
-`useFlag` never suspends. Its second argument is **payload data**, not `{ suspense: ... }` options; ordinary JSON has no reserved keys. Use the dedicated hook below for suspension. Use `useIsLoading()` or the provider's `loadingComponent` when you need an explicit loading UI.
+The SDK doesn't check object fields or fill in missing fields from your default.
+
+`useFlag()` never suspends. To wait for flags with Suspense, use `useFlagSuspense()`. For a loading UI, use `useIsLoading()` or the provider's `loadingComponent`.
 
 ## `useFlagSuspense(key, defaultValue?)`
 
@@ -69,15 +69,15 @@ function Model() {
 </Suspense>;
 ```
 
-This hook has the same Boolean/default-based return types. It waits for initialization before reading. Once initialization settles, missing flags return their default rather than suspending forever. Bootstrap values can render immediately. Suspended attempts do not register a root read before data is ready.
+It takes the same arguments as `useFlag()` and suspends until flags have loaded. If a flag is missing once they have, it returns the default.
 
-The provider's existing `suspense` prop continues to configure **`useOptInFlags` only**. It does not change `useFlag`; `useFlagSuspense` is explicit.
+The provider's `suspense` prop applies only to `useOptInFlags()`.
 
 ## Checks and usage tracking
 
-A completed getter/hook read registers its requested-root check immediately, even if the value is ignored. Actual delivery remains buffered and identity-aware rate-limited by the Browser SDK. Checks contain selected variant/source/snapshot identity, not payloads. Defaults, category mismatches and local overrides never invent authored selections. Diagnostic/bootstrap inspection registers no checks.
+Each read records a check. Reflag uses checks for exposure counts, and they show up in the Event Log, which helps with debugging.
 
-Application usage and feedback remain separate hooks:
+Track usage and collect feedback with separate hooks:
 
 ```ts
 const track = useTrack();
@@ -102,17 +102,17 @@ declare module "@reflag/react-sdk" {
 }
 ```
 
-Registration constrains keys and checks non-null defaults against the registered value schema, including required and nested properties. Named-interface and readonly defaults are supported. Explicit `null` remains an arbitrary-JSON request; bare/`undefined` reads remain Boolean. The positional default still determines the widened return type, and generated declarations do not add nested runtime validation. The same rules apply to `useFlagSuspense`. The v2 CLI generates direct-value declarations from current production-environment variants; regenerate legacy wrapper declarations when migrating.
+Registered flags get autocompletion for their keys and type checks for the defaults you pass, in both `useFlag()` and `useFlagSuspense()`. The checks happen at compile time only. To generate the declarations, run `npx reflag flags types` with the `react` format.
 
 ## Bootstrap and SSR
 
-On the server, use Node SDK v2:
+Get the bootstrap data from the Node.js SDK on your server:
 
 ```ts
 const flags = serverClient.getFlagsForBootstrap(context);
 ```
 
-Pass the **entire** safe, serialized envelope to the client provider:
+Pass the whole object to `ReflagBootstrappedProvider`:
 
 ```tsx
 import { ReflagBootstrappedProvider } from "@reflag/react-sdk";
@@ -122,16 +122,16 @@ import { ReflagBootstrappedProvider } from "@reflag/react-sdk";
 </ReflagBootstrappedProvider>;
 ```
 
-The envelope includes `protocolVersion: 2`, context, evaluated flag results and optional `flagStateVersion`. V1 bootstrap is rejected. Use a snapshot version for live updates; later refreshes use browser-visible context. Do not send secrets/server-only attributes to the browser. Disable live updates if later browser evaluation must not replace server-only results. Requesting missing opt-in metadata still makes a browser-side request even when live updates are disabled.
+Flags are then available immediately, without a network request. With live updates on, later refreshes evaluate flags using the browser's context, so values that depend on server-only attributes can change. Set `enableLiveFlagUpdates={false}` if they must not.
 
-For a pre-existing Browser v2 client, use `<ReflagClientProvider client={client}>`. The provider does not own its lifecycle; initialize/stop externally, except that a suspending read can start on-demand initialization.
+To use a client you create yourself, pass it to `ReflagClientProvider`. Your app is then responsible for initializing and stopping it.
 
 ## Context, loading and events
 
-- `useUpdateUser()`, `useUpdateCompany()` and `useUpdateOtherContext()` return async shallow-update functions. `useClient().setContext(context)` replaces the whole context.
-- Context changes clear old-context values while fetching. Stale/in-flight responses cannot replace a newer context/snapshot.
-- `useIsLoading()` returns provider loading state. `loadingComponent` and `initialLoading` configure initial presentation; they are not getter arguments.
-- `useClient()` returns the underlying Browser client. Its `getFlags()` returns direct values/checks; `getFlagResults()` is diagnostic-only.
+- `useUpdateUser()`, `useUpdateCompany()` and `useUpdateOtherContext()` return functions that merge new attributes into the current context. `useClient().setContext(context)` replaces the whole context.
+- While flags for a new context load, reads return their defaults.
+- `useIsLoading()` returns provider loading state. Use `loadingComponent` or `initialLoading` to control what renders while flags load.
+- `useClient()` returns the underlying Browser client.
 - `useOnEvent(type, handler, client?)` subscribes and unsubscribes on unmount. A supplied external client works without a provider.
 
 ## Opt-in hooks
@@ -147,10 +147,18 @@ try {
 }
 ```
 
-Metadata arrives with the initial v2 evaluation for regular providers. Bootstrapped providers fetch missing metadata on demand from `/flags/evaluated` without replacing server-derived values. `isLoading` covers initialization and metadata retrieval; it settles on success or failure. Metadata presentation includes `isEnabled` and membership fields, separately from direct flag reads. User/company grants remain independent. Mutations confirm versioned evaluation and membership in a single refresh. Check the returned `Response.ok` and catch rejections; a confirmation failure can occur after membership changed remotely, and skipped calls return undefined. Failed metadata requests settle loading without exposing an error; use `useClient().refresh()` to retry.
+Each entry includes the flag's `key`, `name`, `description` and whether the user or company has opted in. User and company opt-ins are independent, and the user or company you opt in must have an `id`. `setOptIn()` resolves once the new flag values have loaded. Check `response.ok` and catch errors, as in the example. If the list fails to load, it stays empty; call `useClient().refresh()` to retry.
 
-`useOptInFlags({ suspense: true | false })` retains its own per-hook loading options and may inherit provider `suspense`. These options are unrelated to the positional payload defaults used by `useFlag` / `useFlagSuspense`.
+Pass `{ suspense: true }` to `useOptInFlags()` to suspend until the list loads. It defaults to the provider's `suspense` prop.
 
-## Migration from v1
+## Migrating from v1
 
-Use `const enabled = useFlag(key)` instead of destructuring `.isEnabled`. Replace wrapper config access with an authored multivariate flag and positional default. Move `.track()` and `.requestFeedback()` to separate hooks. Replace `useFlag(key, { suspense: true })` with `useFlagSuspense(key)`, and use `useIsLoading()` instead of a flag wrapper's loading property. Upgrade Browser/server bootstrap together. Nothing here publishes the prerelease or deploys its required server changes.
+- `useFlag()` returns the flag's value: replace `const { isEnabled } = useFlag(key)` with `const enabled = useFlag(key)`.
+- Move remote config to a multivariate flag and read it with a default, such as `useFlag("model", "quick")`. Existing remote config isn't converted automatically.
+- Use `useTrack()` and `useRequestFeedback()` instead of the flag's `track()` and `requestFeedback()`.
+- Replace `useFlag(key, { suspense: true })` with `useFlagSuspense(key)`, and the flag's loading property with `useIsLoading()`.
+- Remove `fallbackFlags` and pass a default to each read instead, such as `useFlag("huddles", true)`.
+- If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time.
+- If you generate type declarations, regenerate them with the v2 CLI.
+
+See the [migration guide](https://docs.reflag.com/supported-languages/migrating-from-v1) for the full steps.
