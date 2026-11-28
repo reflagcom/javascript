@@ -109,7 +109,7 @@ The envelope contains `protocolVersion: 2`, context, evaluated flags and an opti
 
 The toolbar and built-in feedback UI are web-only and disabled by default. Use your own React Native feedback UI with `useSendFeedback()` or `client.feedback()`; enabling a web UI option does not make it React Native-compatible.
 
-`enableTracking: false` disables checks and ordinary tracking. `fallbackFlags` sets the values flags return when the app has no flag data, either in offline mode or when the first fetch fails and nothing is cached: `fallbackFlags={{ huddle: true, settings: { mode: "offline" } }}`. Offline mode also skips all requests and tracking.
+`enableTracking: false` disables checks and ordinary tracking. Offline mode skips all requests and tracking, and reads return their defaults.
 
 ## Optional key registration
 
@@ -161,7 +161,7 @@ Mount this listener under a React Native provider. Context prop changes and `use
 - Replace `const { isEnabled, track } = useFlag(key)` with `const enabled = useFlag(key)` and a separate `useTrack()` call.
 - Replace remote-config wrappers with authored multivariate flags and positional JSON defaults.
 - Use `useFlagSuspense`, not `useFlag(key, { suspense: true })`, for readiness-waiting reads.
-- In `fallbackFlags`, give each flag its value, such as `{ huddles: true, model: "quick" }`, instead of v1's `{ key, payload }` objects. A list of flag keys still works for Boolean flags.
+- Remove `fallbackFlags` and pass a default to each read instead, such as `useFlag("huddles", true)`. The default is returned whenever the flag has no value.
 - If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data at the same time as the app.
 - Rebuild against matching React Native/React/Browser v2 packages and regenerate legacy declarations.
 

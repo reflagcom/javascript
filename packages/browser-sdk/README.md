@@ -81,7 +81,6 @@ Constructor options include:
 | `staleWhileRevalidate`          | Serve stale cached state while revalidating; default false                  |
 | `expireTimeMs`                  | Cache expiry; default 30 days                                               |
 | `storage`                       | Optional async storage adapter                                              |
-| `fallbackFlags`                 | Value record or array of enabled Boolean keys, without authored provenance  |
 | `enableLiveFlagUpdates`         | Refresh after SSE publications; default false in Browser, true in React/Vue |
 | `eventSourceFactory`            | Optional EventSource-compatible transport                                   |
 | `trackingQueue`                 | Buffered-delivery `flushDelayMs` and `maxSize`                              |
@@ -145,6 +144,7 @@ Use `track(eventName, attributes?)`, `feedback(payload)` and `requestFeedback({ 
 - Replace `getFlag(key).isEnabled` with `getFlag(key)`.
 - Replace legacy remote config access with a separately authored multivariate flag and a positional default. Legacy config is **not** automatically converted into v2 values.
 - Move flag `.track()` / `.requestFeedback()` calls to ordinary client methods.
+- Remove `fallbackFlags` and pass a default to each read instead, such as `getFlag("huddles", true)`. The default is returned whenever the flag has no value.
 - Replace wrapper overrides with `setFlagOverride(key, value)`; undefined clears, null is a value.
 - `getFlags()` now returns values and registers checks. Tooling should use `getFlagResults()`.
 - Upgrade both ends of bootstrap to v2. Old Browser/framework clients remain incompatible with v2 bootstrap.
