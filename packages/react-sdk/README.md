@@ -128,10 +128,10 @@ To use a client you create yourself, pass it to `ReflagClientProvider`. Your app
 
 ## Context, loading and events
 
-- `useUpdateUser()`, `useUpdateCompany()` and `useUpdateOtherContext()` return async shallow-update functions. `useClient().setContext(context)` replaces the whole context.
-- Context changes clear old-context values while fetching. Stale/in-flight responses cannot replace a newer context/snapshot.
-- `useIsLoading()` returns provider loading state. `loadingComponent` and `initialLoading` configure initial presentation; they are not getter arguments.
-- `useClient()` returns the underlying Browser client. Its `getFlags()` returns all flag values; `getFlagResults()` is diagnostic-only.
+- `useUpdateUser()`, `useUpdateCompany()` and `useUpdateOtherContext()` return functions that merge new attributes into the current context. `useClient().setContext(context)` replaces the whole context.
+- While flags for a new context load, reads return their defaults.
+- `useIsLoading()` returns provider loading state. Use `loadingComponent` or `initialLoading` to control what renders while flags load.
+- `useClient()` returns the underlying Browser client.
 - `useOnEvent(type, handler, client?)` subscribes and unsubscribes on unmount. A supplied external client works without a provider.
 
 ## Opt-in hooks

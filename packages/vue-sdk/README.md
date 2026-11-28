@@ -64,13 +64,13 @@ The ref updates when flag values change. Each read records a check, which Reflag
 
 ## Loading, context and client access
 
-- `useIsLoading()` returns a Boolean ref for provider loading; the `#loading` slot and `initialLoading` control initial presentation.
-- `useUpdateUser()`, `useUpdateCompany()` and `useUpdateOtherContext()` return async shallow-update functions.
-- `useClient()` exposes the Browser client, including `setContext(context)`, `refresh()` and `setFlagOverride(key, value)`. Undefined clears an override; null is a JSON override.
+- `useIsLoading()` returns a Boolean ref for provider loading; use the `#loading` slot or `initialLoading` to control what renders while flags load.
+- `useUpdateUser()`, `useUpdateCompany()` and `useUpdateOtherContext()` return functions that merge new attributes into the current context.
+- `useClient()` exposes the Browser client, including `setContext(context)`, `refresh()` and `setFlagOverride(key, value)`. Pass `undefined` to remove an override.
 - `getFlags()` returns all flag values and records a check for each.
 - `useOnEvent(type, handler, client?)` subscribes on mount and unsubscribes on unmount. An external client may be supplied explicitly.
 
-A context change clears old values while fetching. Late responses for previous contexts or lower snapshot versions cannot replace accepted state. V2 cache/override storage is isolated from v1. Browser fetching uses `/flags/evaluated` and never re-evaluates/caches dependencies locally.
+While flags for a new context load, reads return their defaults.
 
 ## Bootstrap
 

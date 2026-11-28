@@ -61,27 +61,25 @@ await reflag.setContext({
 await reflag.refresh();
 ```
 
-`setContext()` replaces the context; update methods shallow-merge their section. User/company sections require IDs, including valid numeric zero. Context supports nested JSON and arrays. A context change clears the old context's values while fetching; stale/in-flight responses cannot replace a newer context or snapshot.
-
-Values come from `GET /flags/evaluated`, not legacy `/features/evaluated`. Server evaluation retains the complete internal graph and authorized public roots. The Browser SDK does not cache dependency evaluations of its own.
+`setContext()` replaces the whole context. The update methods merge new attributes into the user, company or other context. Users and companies need an `id`. While flags for a new context load, reads return their defaults.
 
 Constructor options include:
 
-| Option                          | Behavior                                                                    |
-| ------------------------------- | --------------------------------------------------------------------------- |
-| `apiBaseUrl`, `appBaseUrl`      | API origin and toolbar/feedback links                                       |
-| `credentials`                   | Fetch credentials mode; `include` also enables default SSE credentials      |
-| `timeoutMs`                     | Flag request timeout; default 5,000 ms                                      |
-| `staleTimeMs`                   | Fresh-cache duration; default 0                                             |
-| `staleWhileRevalidate`          | Serve stale cached state while revalidating; default false                  |
-| `expireTimeMs`                  | Cache expiry; default 30 days                                               |
-| `storage`                       | Optional async storage adapter                                              |
-| `enableLiveFlagUpdates`         | Refresh after SSE publications; default false in Browser, true in React/Vue |
-| `eventSourceFactory`            | Optional EventSource-compatible transport                                   |
-| `trackingQueue`                 | Buffered-delivery `flushDelayMs` and `maxSize`                              |
-| `logger`, `toolbar`, `feedback` | Logging, Boolean override toolbar and feedback options                      |
+| Option                          | Behavior                                                                                           |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `apiBaseUrl`, `appBaseUrl`      | API origin and toolbar/feedback links                                                              |
+| `credentials`                   | Fetch credentials mode                                                                             |
+| `timeoutMs`                     | Flag request timeout; default 5,000 ms                                                             |
+| `staleTimeMs`                   | Fresh-cache duration; default 0                                                                    |
+| `staleWhileRevalidate`          | Serve stale cached state while revalidating; default false                                         |
+| `expireTimeMs`                  | Cache expiry; default 30 days                                                                      |
+| `storage`                       | Optional async storage adapter                                                                     |
+| `enableLiveFlagUpdates`         | Update flags as soon as they change in Reflag; default `false` in Browser, `true` in React and Vue |
+| `eventSourceFactory`            | Custom EventSource implementation for live updates                                                 |
+| `trackingQueue`                 | How long to batch events (`flushDelayMs`) and the batch size (`maxSize`)                           |
+| `logger`, `toolbar`, `feedback` | Logging, toolbar and feedback options                                                              |
 
-Evaluated cache and override storage use isolated v2 keys. V1 cache entries are never interpreted as v2 values. Malformed refreshes leave known-good state intact. Valid saved v2 selections retain their real provenance on restore. There is no automatic periodic HTTP fallback after an SSE failure; manual refresh/context updates remain available.
+Flags are cached in the browser. If a refresh fails, the client keeps the last values it received.
 
 ## Overrides and toolbar
 
