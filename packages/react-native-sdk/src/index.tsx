@@ -25,7 +25,6 @@ const defaultEventSourceFactory: NonNullable<
 export {
   ReflagClientProvider,
   useClient,
-  useFeature,
   useFlag,
   useFlagSuspense,
   useIsLoading,

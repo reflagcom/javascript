@@ -1,9 +1,4 @@
-import {
-  useFlag,
-  useFlagSuspense,
-  useOptInFlags,
-  useSetOptIn,
-} from "@reflag/react-sdk";
+import { useFlag, useFlagSuspense, useOptInFlags } from "@reflag/react-sdk";
 
 declare module "@reflag/react-sdk" {
   interface Flags {
@@ -13,8 +8,7 @@ declare module "@reflag/react-sdk" {
 }
 
 export function GeneratedOptInTypes() {
-  const { flags } = useOptInFlags();
-  const setOptIn = useSetOptIn();
+  const { flags, setOptIn } = useOptInFlags();
 
   for (const flag of flags) {
     void setOptIn(flag.key, { optedIn: !flag.userOptedIn });

@@ -101,8 +101,8 @@ export function useFlag(
 }
 
 /**
- * Vue composable for getting opt-in-enabled flags and their loading state for
- * the current context.
+ * Vue composable for getting opt-in-enabled flags, their loading state, and a
+ * `setOptIn` function for the current context.
  *
  * The loading state is only used with `ReflagBootstrappedProvider` while
  * opt-in metadata is fetched on demand. Regular providers load opt-in metadata
@@ -114,7 +114,9 @@ export function useFlag(
 export function useOptInFlags(): UseOptInFlagsResult {
   const client = useClient();
   const isLoading = useIsLoading();
-  const optInFlags = ref<OptInFlag[]>(client.getOptInFlags() as OptInFlag[]);
+  const optInFlags = shallowRef<OptInFlag[]>(
+    client.getOptInFlags() as OptInFlag[],
+  );
   const isOptInFlagsLoading = ref(client.getIsLoadingOptInFlags());
 
   const updateOptInFlags = () => {
@@ -132,14 +134,20 @@ export function useOptInFlags(): UseOptInFlagsResult {
     updateIsLoading();
   });
 
+  const setOptIn: UseOptInFlagsResult["setOptIn"] = (key, options) =>
+    client.setOptIn(String(key), options);
+
   return {
     flags: computed(() => optInFlags.value),
     isLoading: computed(() => isLoading.value || isOptInFlagsLoading.value),
+    setOptIn,
   };
 }
 
 /**
  * Vue composable for setting whether the current user or company has opted into a flag.
+ *
+ * @deprecated Use the `setOptIn` function returned by {@link useOptInFlags}.
  *
  * Check the returned Response's `ok` property and catch promise rejections.
  * HTTP failures return a non-OK Response; offline mode, invalid arguments, or

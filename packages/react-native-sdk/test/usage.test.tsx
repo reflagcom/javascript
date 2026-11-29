@@ -559,7 +559,7 @@ describe("React Native v2", () => {
 
   test("loads opt-in metadata without replacing bootstrap values, then confirms v2 opt-in mutations", async () => {
     let result: ReturnType<typeof useOptInFlags>;
-    let setOptIn: ReturnType<typeof useSetOptIn>;
+    let setOptIn: ReturnType<typeof useOptInFlags>["setOptIn"];
     let enabled: boolean;
     let changed = false;
     fetchMock.mockImplementation(async (input, options) => {
@@ -592,7 +592,7 @@ describe("React Native v2", () => {
     });
     function Read() {
       result = useOptInFlags();
-      setOptIn = useSetOptIn();
+      setOptIn = result.setOptIn;
       enabled = useFlag("release");
       return null;
     }

@@ -1152,13 +1152,6 @@ export class ReflagClient {
   }
 
   /**
-   * @deprecated Use `getFlags` instead.
-   */
-  getFeatures() {
-    return this.getFlags();
-  }
-
-  /**
    * Return direct values and register checks for these returned roots.
    * Use getFlagResults() for diagnostic/serialization access without checks.
    */
@@ -1217,7 +1210,7 @@ export class ReflagClient {
               {
                 key,
                 ...metadata,
-                isEnabled: flag.value === true,
+                value: flag.value,
               } satisfies OptInFlag,
             ]
           : [];

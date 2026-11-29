@@ -694,7 +694,7 @@ describe("opt-in hooks", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.flags[0]).toMatchObject({
       key: "release",
-      isEnabled: true,
+      value: true,
       userOptedIn: true,
     });
   });
@@ -735,7 +735,6 @@ describe("opt-in hooks", () => {
       () => ({
         value: useFlag("release"),
         optIn: useOptInFlags(),
-        setOptIn: useSetOptIn(),
       }),
       {
         wrapper: ({ children }) => (
@@ -748,14 +747,14 @@ describe("opt-in hooks", () => {
     expect(result.current.optIn.flags[0].userOptedIn).toBe(false);
     await act(async () => {
       expect(
-        (await result.current.setOptIn("release", { optedIn: true }))?.ok,
+        (await result.current.optIn.setOptIn("release", { optedIn: true }))?.ok,
       ).toBe(true);
     });
     await waitFor(() =>
       expect(result.current.optIn.flags[0].userOptedIn).toBe(true),
     );
     expect(result.current.value).toBe(false);
-    expect(result.current.optIn.flags[0].isEnabled).toBe(false);
+    expect(result.current.optIn.flags[0].value).toBe(false);
   });
 
   test("preserves opt-in Suspense and releases it after metadata failure", async () => {

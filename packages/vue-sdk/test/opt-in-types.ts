@@ -1,4 +1,4 @@
-import { useFlag, useOptInFlags, useSetOptIn } from "@reflag/vue-sdk";
+import { useFlag, useOptInFlags } from "@reflag/vue-sdk";
 
 declare module "@reflag/vue-sdk" {
   interface Flags {
@@ -8,8 +8,7 @@ declare module "@reflag/vue-sdk" {
 }
 
 export function GeneratedOptInTypes() {
-  const { flags, isLoading } = useOptInFlags();
-  const setOptIn = useSetOptIn();
+  const { flags, isLoading, setOptIn } = useOptInFlags();
 
   for (const flag of flags.value) {
     void setOptIn(flag.key, { optedIn: !flag.userOptedIn });
