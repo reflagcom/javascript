@@ -59,8 +59,12 @@ export function RegisteredNativeContracts() {
   mutable.prompt.tone = "detailed";
   mutable.methods.push("express");
   const { flags, setOptIn } = useOptInFlags();
-  for (const flag of flags)
+  for (const flag of flags) {
     void setOptIn(flag.key, { optedIn: !flag.userOptedIn });
+    const _on: boolean = flag.value;
+    // @ts-expect-error opt-in entries use value instead of isEnabled
+    void flag.isEnabled;
+  }
   // @ts-expect-error Registered keys constrain native reads.
   useFlag("unknown");
   // @ts-expect-error Another numeric flag must not permit a wrong-category default.

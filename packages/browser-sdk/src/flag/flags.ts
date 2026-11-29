@@ -56,9 +56,9 @@ export type OptInFlag = RawFlagOptIn & {
   key: string;
 
   /**
-   * The flag's value for the current context, or `undefined` if it has none.
+   * Whether the flag is on for the current context. Opt-in flags are always Boolean.
    */
-  value: FlagValue | undefined;
+  value: boolean;
 };
 
 export type EvaluationError = {
