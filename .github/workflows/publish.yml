@@ -121,6 +121,10 @@ jobs:
           registry-url: https://registry.npmjs.org
           scope: "@reflag"
           package-manager-cache: false
+      - name: Use npm with OIDC dist-tag support
+        run: |
+          npm install --global npm@12.2.0
+          test "$(npm --version)" = "12.2.0"
       - run: node --test scripts/v1-release.test.mjs
       - name: Require the current protected v1 commit
         shell: bash
