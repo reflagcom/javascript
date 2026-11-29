@@ -12,6 +12,10 @@ export function GeneratedOptInTypes() {
 
   for (const flag of flags) {
     void setOptIn(flag.key, { optedIn: !flag.userOptedIn });
+    const on: boolean = flag.value;
+    void on;
+    // @ts-expect-error opt-in entries use value instead of isEnabled
+    void flag.isEnabled;
   }
 
   // @ts-expect-error generated flag types still reject unknown literal keys
