@@ -1,11 +1,9 @@
 import {
   ReflagBootstrappedProvider,
   ReflagProvider,
-  useFeature,
   useFlag,
   useFlagSuspense,
   useOptInFlags,
-  useSetOptIn,
   useTrack,
   type BootstrappedFlags,
   type FlagDefaultValue,
@@ -30,7 +28,6 @@ const state: BootstrappedFlags = {
 export function NativeContracts() {
   const enabled: boolean = useFlag("release");
   const _undefinedDefault: boolean = useFlag("release", undefined);
-  const _legacyAlias: boolean = useFeature("release");
   const _suspended: boolean = useFlagSuspense("release");
   const _direct: Settings = useFlag("settings", settings);
   const _ready: Settings = useFlagSuspense("settings", settings);
@@ -49,9 +46,8 @@ export function NativeContracts() {
   mutable.limits.push(10);
   const options: UseOptInFlagsOptions = { suspense: false };
   const optIn: UseOptInFlagsResult = useOptInFlags(options);
-  const setOptIn = useSetOptIn();
   for (const flag of optIn.flags)
-    void setOptIn(flag.key, { optedIn: !flag.userOptedIn });
+    void optIn.setOptIn(flag.key, { optedIn: !flag.userOptedIn });
   const track = useTrack();
   void track("Used native flag", { screen: "home" });
   // @ts-expect-error Direct-value reads do not expose v1 wrappers.

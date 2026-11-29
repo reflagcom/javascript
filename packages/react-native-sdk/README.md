@@ -178,8 +178,7 @@ Render this component inside `ReflagProvider`.
 ## Opt-in hooks
 
 ```tsx
-const { flags, isLoading } = useOptInFlags();
-const setOptIn = useSetOptIn();
+const { flags, isLoading, setOptIn } = useOptInFlags();
 try {
   const response = await setOptIn("huddles", { optedIn: true });
   if (!response?.ok) console.error("Could not update opt-in");
@@ -188,7 +187,7 @@ try {
 }
 ```
 
-Each entry includes the flag's `key`, `name`, `description` and whether the user or company has opted in. User and company opt-ins are independent, and the user or company you opt in must have an `id`. `setOptIn()` resolves once the new flag values have loaded. Check `response.ok` and catch errors, as in the example. If the list fails to load, it stays empty; call `useClient().refresh()` to retry.
+Each entry includes the flag's `key`, `name`, `description` and `value`, and whether the user or company has opted in. User and company opt-ins are independent, and the user or company you opt in must have an `id`. `setOptIn()` resolves once the new flag values have loaded. Check `response.ok` and catch errors, as in the example. If the list fails to load, it stays empty; call `useClient().refresh()` to retry.
 
 Pass `{ suspense: true }` to `useOptInFlags()` to suspend until the list loads. It defaults to the provider's `suspense` prop.
 
@@ -202,6 +201,9 @@ See the [Expo](https://github.com/reflagcom/javascript/tree/main/packages/react-
 - Move remote config to a multivariate flag and read it with a default, such as `useFlag("model", "quick")`. Existing remote config isn't converted automatically.
 - Use `useTrack()` instead of the flag's `track()`, and send feedback with `useSendFeedback()`.
 - Replace `useFlag(key, { suspense: true })` with `useFlagSuspense(key)`, and the flag's loading property with `useIsLoading()`.
+- `useFeature()` is removed. Use `useFlag()` instead.
+- Use the `setOptIn` function returned by `useOptInFlags()`. `useSetOptIn()` still works but is deprecated.
+- Opt-in entries have the flag's `value` instead of `isEnabled`.
 - Remove `fallbackFlags` and pass a default to each read instead, such as `useFlag("huddles", true)`.
 - If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time.
 - If you generate type declarations, regenerate them with the v2 CLI.

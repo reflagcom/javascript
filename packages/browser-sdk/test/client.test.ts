@@ -514,7 +514,7 @@ describe("bootstrap and opt-in boundaries", () => {
         key: "flagA",
         name: "Try it",
         description: null,
-        isEnabled: true,
+        value: true,
         userOptedIn: true,
         companyOptedIn: false,
         isOptedIn: true,
@@ -573,7 +573,7 @@ describe("bootstrap and opt-in boundaries", () => {
     expect(client.getFlag("flagA")).toBe(false);
     expect(client.getFlagsForBootstrap().flagStateVersion).toBe(2);
     expect(client.getOptInFlags()).toEqual([
-      expect.objectContaining({ userOptedIn: true, isEnabled: false }),
+      expect.objectContaining({ userOptedIn: true, value: false }),
     ]);
     expect(client.getIsLoadingOptInFlags()).toBe(false);
     expect(request).toHaveBeenCalledOnce();
@@ -665,7 +665,7 @@ describe("bootstrap and opt-in boundaries", () => {
         key: "flagA",
         name: "Try",
         description: null,
-        isEnabled: false,
+        value: false,
         userOptedIn: false,
         companyOptedIn: true,
         isOptedIn: true,
@@ -774,7 +774,7 @@ describe("bootstrap and opt-in boundaries", () => {
       expect(updated).toHaveReturnedWith([
         expect.objectContaining({
           key: "flagA",
-          isEnabled: override,
+          value: override,
           userOptedIn: true,
         }),
       ]);

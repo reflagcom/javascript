@@ -6,6 +6,7 @@ import type {
   InitOptions,
   Logger,
   OptInFlag as BrowserOptInFlag,
+  SetOptInOptions,
   FlagValue,
   FlagDefaultFor,
   FlagDefaultValue,
@@ -36,7 +37,7 @@ export type FlagKey = keyof Flags extends never
  * An opt-in-enabled flag for the generated Vue SDK flag definitions.
  *
  * Includes all fields from {@link BrowserOptInFlag}: `name`, `description`,
- * `isEnabled`, `userOptedIn`, `companyOptedIn`, and `isOptedIn`.
+ * `value`, `userOptedIn`, `companyOptedIn`, and `isOptedIn`.
  * Only `key` is narrowed to the generated {@link FlagKey} type.
  */
 export type OptInFlag = Omit<BrowserOptInFlag, "key"> & {
@@ -46,6 +47,18 @@ export type OptInFlag = Omit<BrowserOptInFlag, "key"> & {
 export type UseOptInFlagsResult = {
   flags: ComputedRef<OptInFlag[]>;
   isLoading: ComputedRef<boolean>;
+  /**
+   * Sets whether the current user or company has opted into a flag.
+   *
+   * Check the returned Response's `ok` property and catch promise rejections.
+   * HTTP failures return a non-OK Response; offline mode, invalid arguments, or
+   * missing scoped context return undefined. Confirmation failures can reject
+   * after the membership changed remotely.
+   */
+  setOptIn: (
+    key: FlagKey,
+    options: SetOptInOptions,
+  ) => Promise<Response | undefined>;
 };
 
 export interface ProviderContextType {

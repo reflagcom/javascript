@@ -181,7 +181,7 @@ describe("ReflagProvider", () => {
         key: "optInFlag",
         name: "Opt-in flag",
         description: "Try it early",
-        isEnabled: false,
+        value: false,
         userOptedIn: false,
         companyOptedIn: false,
         isOptedIn: false,
@@ -274,10 +274,13 @@ describe("ReflagProvider", () => {
     expect(wrapper.findComponent(Child).vm.isLoading).toBe(false);
   });
 
-  test("useSetOptIn delegates to the browser client", async () => {
+  test.each([
+    ["useOptInFlags().setOptIn", () => useOptInFlags().setOptIn],
+    ["useSetOptIn", () => useSetOptIn()],
+  ])("%s delegates to the browser client", async (_name, getSetOptIn) => {
     const Child = defineComponent({
       setup() {
-        const setOptIn = useSetOptIn();
+        const setOptIn = getSetOptIn();
         return { setOptIn };
       },
       template: "<div></div>",

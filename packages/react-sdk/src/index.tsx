@@ -4,6 +4,7 @@ import { deepEqual } from "fast-equals";
 import React, {
   createContext,
   ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -65,7 +66,7 @@ export type TypedFlags = keyof Flags extends never
  * An opt-in-enabled flag for the generated React SDK flag definitions.
  *
  * Includes all fields from {@link @reflag/browser-sdk!OptInFlag}: `name`, `description`,
- * `isEnabled`, `userOptedIn`, `companyOptedIn`, and `isOptedIn`.
+ * `value`, `userOptedIn`, `companyOptedIn`, and `isOptedIn`.
  * Only `key` is narrowed to the generated {@link FlagKey} type.
  */
 export type OptInFlag = Omit<BrowserOptInFlag, "key"> & {
@@ -612,6 +613,19 @@ export type UseOptInFlagsResult = {
    * Whether a bootstrapped provider is fetching opt-in metadata.
    */
   isLoading: boolean;
+
+  /**
+   * Sets whether the current user or company has opted into a flag.
+   *
+   * Check the returned Response's `ok` property and catch promise rejections.
+   * HTTP failures return a non-OK Response; offline mode, invalid arguments, or
+   * missing scoped context return undefined. Confirmation failures can reject
+   * after the membership changed remotely. See {@link @reflag/browser-sdk!ReflagClient.setOptIn}.
+   */
+  setOptIn: (
+    key: FlagKey,
+    options: SetOptInOptions,
+  ) => Promise<Response | undefined>;
 };
 
 /** Boolean-first, non-suspending reads. Supply a positional default for JSON values. */
@@ -650,9 +664,6 @@ export function useFlagSuspense(
 ): FlagValue {
   return useFlagValue(key, defaultValue, true);
 }
-
-/** @deprecated Use useFlag. */
-export const useFeature = useFlag;
 
 function useFlagValue(
   key: FlagKey,
@@ -698,7 +709,8 @@ function useFlagValue(
 }
 
 /**
- * Returns opt-in-enabled flags and their loading state for the current context.
+ * Returns opt-in-enabled flags, their loading state, and a `setOptIn` function
+ * for the current context.
  *
  * The loading state is only used with `ReflagBootstrappedProvider` while
  * opt-in metadata is fetched on demand. Regular providers load opt-in metadata
@@ -734,6 +746,12 @@ export function useOptInFlags(
     setIsOptInFlagsLoading(client.getIsLoadingOptInFlags());
   }, [client]);
 
+  const setOptIn = useCallback(
+    (key: FlagKey, optInOptions: SetOptInOptions) =>
+      client.setOptIn(String(key), optInOptions),
+    [client],
+  );
+
   const suspense = options.suspense ?? context.suspense;
   if (suspense && context.isLoading && isClientLoading(client)) {
     throw context.getLoadingPromise();
@@ -744,11 +762,13 @@ export function useOptInFlags(
     throw getOptInFlagsLoadingPromise(client);
   }
 
-  return { flags, isLoading };
+  return { flags, isLoading, setOptIn };
 }
 
 /**
  * Returns a function to set whether the current user or company has opted into a flag.
+ *
+ * @deprecated Use the `setOptIn` function returned by {@link useOptInFlags}.
  *
  * Check the returned Response's `ok` property and catch promise rejections.
  * HTTP failures return a non-OK Response; offline mode, invalid arguments, or

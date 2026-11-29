@@ -2,7 +2,6 @@ import {
   useFlag,
   useFlagSuspense,
   useOptInFlags,
-  useSetOptIn,
   type FlagKey,
   type Flags as NativeFlags,
   type FlagValue,
@@ -59,8 +58,8 @@ export function RegisteredNativeContracts() {
   mutable.model = "quality";
   mutable.prompt.tone = "detailed";
   mutable.methods.push("express");
-  const setOptIn = useSetOptIn();
-  for (const flag of useOptInFlags().flags)
+  const { flags, setOptIn } = useOptInFlags();
+  for (const flag of flags)
     void setOptIn(flag.key, { optedIn: !flag.userOptedIn });
   // @ts-expect-error Registered keys constrain native reads.
   useFlag("unknown");
