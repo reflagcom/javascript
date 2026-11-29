@@ -2,4 +2,4 @@
 "@reflag/cli": major
 ---
 
-Move the CLI to the v2 management flag API and generate direct-value declarations from current production-environment multivariate variants instead of legacy config wrappers. Add Vue generation, JSON-safe empty-shape inference and property escaping, and update generated coding-agent instructions for the v2 APIs. The CLI update requires compatible management endpoints and SDK v2; SDK v1 applications must retain the CLI 1.x generator.
+Generate flag types for SDK v2. Boolean flags are typed as `boolean`, and multivariate flags are typed from their values in the production environment. Add type generation for Vue, and update the coding-agent rules for the v2 SDKs. CLI 2.0 works with SDK v2 only; keep using CLI 1.x for apps on SDK v1.
