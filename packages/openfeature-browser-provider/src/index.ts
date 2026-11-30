@@ -90,8 +90,15 @@ export class ReflagBrowserSDKProvider implements Provider {
   }
 
   async initialize(context?: EvaluationContext): Promise<void> {
+    await this.startClient(this._clientOptions, context);
+  }
+
+  private async startClient(
+    options: InitOptions,
+    context?: EvaluationContext,
+  ): Promise<void> {
     const client = new ReflagClient({
-      ...this._clientOptions,
+      ...options,
       ...this._contextTranslator(context),
     });
 
@@ -135,7 +142,10 @@ export class ReflagBrowserSDKProvider implements Provider {
     if (!hasId(client.getContext().user?.id) && hasId(context.user?.id)) {
       this._client = undefined;
       await client.stop();
-      await this.initialize(newContext);
+      // Bootstrapped data belongs to the anonymous context, and the SDK would
+      // prefer its context and skip fetching, so start without it.
+      const { bootstrappedState: _bootstrap, ...options } = this._clientOptions;
+      await this.startClient(options, newContext);
       return;
     }
     await client.setContext(context);

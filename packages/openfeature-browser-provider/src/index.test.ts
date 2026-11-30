@@ -98,6 +98,27 @@ describe("ReflagBrowserSDKProvider", () => {
       );
     });
 
+    it("onContextChange drops bootstrapped data when the first user ID arrives", async () => {
+      const bootstrappedState = {
+        protocolVersion: 2 as const,
+        context: {},
+        flags: {},
+      };
+      const p = new ReflagBrowserSDKProvider({
+        publishableKey,
+        bootstrappedState,
+      });
+      await p.initialize();
+      reflagClientMock.getContext.mockReturnValueOnce({});
+      vi.clearAllMocks();
+
+      await p.onContextChange({}, { targetingKey: "user-2" });
+      expect(mockReflagClient).toHaveBeenCalledWith({
+        publishableKey,
+        ...defaultContextTranslator({ targetingKey: "user-2" }),
+      });
+    });
+
     it("onContextChange keeps context from the provider options", async () => {
       const p = new ReflagBrowserSDKProvider({
         publishableKey,
