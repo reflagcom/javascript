@@ -435,7 +435,8 @@ export class ReflagClient {
   private requestFeedbackOptions: Partial<RequestFeedbackOptions>;
   private readonly httpClient: HttpClient;
 
-  private readonly autoFeedback: AutoFeedback | undefined;
+  private autoFeedback: AutoFeedback | undefined;
+  private readonly feedbackOptions: FeedbackOptions | undefined;
   private autoFeedbackInit: Promise<void> | undefined;
   private readonly enableLiveFlagUpdates: boolean;
   private readonly eventSourceFactory: EventSourceFactory | undefined;
@@ -573,30 +574,8 @@ export class ReflagClient {
       },
     );
 
-    if (
-      !this.config.offline &&
-      this.context?.user &&
-      !isNode && // do not prompt on server-side
-      opts?.feedback?.enableAutoFeedback !== false // default to on
-    ) {
-      if (isMobile) {
-        this.logger.warn(
-          "Feedback prompting is not supported on mobile devices",
-        );
-      } else {
-        this.autoFeedback = new AutoFeedback(
-          this.config.sseBaseUrl,
-          this.logger,
-          this.httpClient,
-          opts?.feedback?.autoFeedbackHandler,
-          String(this.context.user?.id),
-          opts?.feedback?.ui?.position,
-          opts?.feedback?.ui?.translations,
-          bulkQueue ? (event) => bulkQueue.enqueue(event) : undefined,
-          this.credentials,
-        );
-      }
-    }
+    this.feedbackOptions = opts?.feedback;
+    this.autoFeedback = this.createAutoFeedback();
 
     if (shouldShowToolbar(opts)) {
       const position =
@@ -642,7 +621,8 @@ export class ReflagClient {
     // latest flag-update message, including `flagStateVersion`, so
     // `reconcileFlagsWithLatestPubSubVersion()` below can catch up if an update
     // lands between the fetch and the SSE subscription.
-    if (!this.config.offline && wantsPubSub && hasPubSubTransport) {
+    // Check again: automatic feedback may have started while flags loaded.
+    if (!this.config.offline && this.wantsPubSub() && hasPubSubTransport) {
       // do not block on pubsub initialization
       this.logger.debug("initializing pubsub");
       this.pubSubInit = this.initializePubSub().catch((e) => {
@@ -1618,9 +1598,58 @@ export class ReflagClient {
     }
   }
 
+  /**
+   * Automatic feedback needs an identified user, so it's created when the
+   * client starts with one or when the first user ID arrives later.
+   */
+  private createAutoFeedback() {
+    if (
+      this.config.offline ||
+      !hasId(this.context.user?.id) ||
+      isNode || // do not prompt on server-side
+      this.feedbackOptions?.enableAutoFeedback === false // default to on
+    ) {
+      return undefined;
+    }
+    if (isMobile) {
+      this.logger.warn("Feedback prompting is not supported on mobile devices");
+      return undefined;
+    }
+    const bulkQueue = this.bulkQueue;
+    return new AutoFeedback(
+      this.config.sseBaseUrl,
+      this.logger,
+      this.httpClient,
+      this.feedbackOptions?.autoFeedbackHandler,
+      String(this.context.user!.id),
+      this.feedbackOptions?.ui?.position,
+      this.feedbackOptions?.ui?.translations,
+      bulkQueue ? (event) => bulkQueue.enqueue(event) : undefined,
+      this.credentials,
+    );
+  }
+
   private async updateAutoFeedbackUser(userId: string) {
     if (!this.autoFeedback) {
-      return;
+      // The client started without a user. Start automatic feedback now.
+      this.autoFeedback = this.createAutoFeedback();
+      if (!this.autoFeedback) return;
+      // Before initialize(), it opens the connection itself. With live updates
+      // on, the connection already exists and is reopened below.
+      if (
+        !this.pubSubInit &&
+        (this.state === "idle" || this.state === "stopped")
+      ) {
+        return;
+      }
+      if (!this.pubSubInit) {
+        if (!this.hasPubSubTransport()) return;
+        this.pubSubInit = this.initializePubSub().catch((e) => {
+          this.logger.error("error initializing pubsub", e);
+        });
+        await this.pubSubInit;
+        return;
+      }
     }
 
     if (this.pubSubInit) {

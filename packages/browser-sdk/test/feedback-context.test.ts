@@ -16,7 +16,13 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-function create(userId: string | number) {
+function create(
+  userId: string | number | undefined,
+  options: {
+    enableLiveFlagUpdates?: boolean;
+    enableAutoFeedback?: boolean;
+  } = {},
+) {
   const received = vi
     .spyOn(AutoFeedback.prototype, "handleFeedbackPromptRequest")
     .mockImplementation(() => undefined);
@@ -39,10 +45,12 @@ function create(userId: string | number) {
   });
   const client = new ReflagClient({
     publishableKey: "feedback-context",
-    user: { id: userId },
+    user: userId === undefined ? undefined : { id: userId },
     enableTracking: false,
     toolbar: false,
     eventSourceFactory,
+    enableLiveFlagUpdates: options.enableLiveFlagUpdates,
+    feedback: { enableAutoFeedback: options.enableAutoFeedback },
   });
   clients.push(client);
   return { client, eventSourceFactory, received };
@@ -92,3 +100,53 @@ test.each(["setContext", "updateUser", "bootstrap"] as const)(
     expect(received).toHaveBeenCalledWith("0", prompt.data);
   },
 );
+
+test.each([false, true])(
+  "starts automatic feedback when the first user ID arrives (live updates: %s)",
+  async (enableLiveFlagUpdates) => {
+    const { client, eventSourceFactory, received } = create(undefined, {
+      enableLiveFlagUpdates,
+    });
+    await client.initialize();
+    expect(eventSourceFactory).toHaveBeenCalledTimes(
+      enableLiveFlagUpdates ? 1 : 0,
+    );
+
+    await client.setContext({ user: { id: "alice" } });
+
+    const calls = enableLiveFlagUpdates ? 2 : 1;
+    await vi.waitFor(() =>
+      expect(eventSourceFactory).toHaveBeenCalledTimes(calls),
+    );
+    if (enableLiveFlagUpdates)
+      expect(eventSourceFactory.mock.results[0].value.close).toHaveBeenCalled();
+    const source = eventSourceFactory.mock.results[calls - 1].value;
+    expect(
+      JSON.parse(new URL(source.url).searchParams.get("contextJson")!),
+    ).toMatchObject({ user: { id: "alice" } });
+    source.listeners.get("message")!({ data: JSON.stringify(prompt) });
+    expect(received).toHaveBeenCalledWith("alice", prompt.data);
+  },
+);
+
+test("starts automatic feedback on initialize when the user arrives first", async () => {
+  const { client, eventSourceFactory } = create(undefined);
+  await client.setContext({ user: { id: "alice" } });
+  expect(eventSourceFactory).not.toHaveBeenCalled();
+
+  await client.initialize();
+
+  await vi.waitFor(() => expect(eventSourceFactory).toHaveBeenCalledOnce());
+});
+
+test("keeps automatic feedback off when it's disabled", async () => {
+  const { client, eventSourceFactory } = create(undefined, {
+    enableAutoFeedback: false,
+  });
+  await client.initialize();
+
+  await client.setContext({ user: { id: "alice" } });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(eventSourceFactory).not.toHaveBeenCalled();
+});
