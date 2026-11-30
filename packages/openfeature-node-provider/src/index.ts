@@ -123,20 +123,22 @@ export class ReflagNodeProvider implements Provider {
       });
     }
 
-    // Read the raw value without recording a check, then read again with the
-    // default so the SDK records one check for the value we return.
-    const raw = this._client.getFlag(
-      { ...context, enableTracking: false },
-      flagKey,
-      null,
-    ) as JsonValue;
+    // Read the raw value without recording a check. getFlags() keeps a missing
+    // value (undefined) apart from an explicit JSON null. Then read again with
+    // the default so the SDK records one check for the value we return.
+    const raw = (
+      this._client.getFlags({ ...context, enableTracking: false }) as Record<
+        string,
+        JsonValue | undefined
+      >
+    )[flagKey];
     const value = this._client.getFlag(
       context,
       flagKey,
       defaultValue,
     ) as unknown as T;
 
-    if (raw === null && defaultValue !== null) {
+    if (raw === undefined) {
       return Promise.resolve({
         value: defaultValue,
         reason: StandardResolutionReasons.DEFAULT,

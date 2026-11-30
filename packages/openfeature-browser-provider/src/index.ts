@@ -22,6 +22,10 @@ function jsonType(value: JsonValue): string {
 }
 
 // A `null` default accepts any JSON value, as in the Reflag SDKs.
+function hasId(id: unknown) {
+  return id !== undefined && id !== null && id !== "";
+}
+
 function isTypeMismatch(value: JsonValue, defaultValue: JsonValue) {
   return defaultValue !== null && jsonType(value) !== jsonType(defaultValue);
 }
@@ -111,11 +115,21 @@ export class ReflagBrowserSDKProvider implements Provider {
     _oldContext: EvaluationContext,
     newContext: EvaluationContext,
   ): Promise<void> {
-    if (!this._client) {
+    const context = this._contextTranslator(newContext);
+    const client = this._client;
+    if (!client) {
       await this.initialize(newContext);
       return;
     }
-    await this._client.setContext(this._contextTranslator(newContext));
+    // The Browser SDK sets up automatic feedback only when the client starts
+    // with a user, so start a new client when the first user ID arrives.
+    if (!hasId(client.getContext().user?.id) && hasId(context.user?.id)) {
+      this._client = undefined;
+      await client.stop();
+      await this.initialize(newContext);
+      return;
+    }
+    await client.setContext(context);
   }
 
   private resolveFlag<T extends JsonValue>(

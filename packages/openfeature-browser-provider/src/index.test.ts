@@ -26,6 +26,7 @@ describe("ReflagBrowserSDKProvider", () => {
     getFlagResults: vi.fn(),
     getFlag: vi.fn(),
     setContext: vi.fn().mockResolvedValue(undefined),
+    getContext: vi.fn().mockReturnValue({ user: { id: "user-1" } }),
     initialize: vi.fn().mockResolvedValue({}),
     track: vi.fn(),
     stop: vi.fn(),
@@ -95,6 +96,21 @@ describe("ReflagBrowserSDKProvider", () => {
       expect(reflagClientMock.setContext).toHaveBeenCalledWith(
         defaultContextTranslator({ targetingKey: "user-2" }),
       );
+    });
+
+    it("onContextChange starts a new client when the first user ID arrives", async () => {
+      await provider.initialize();
+      reflagClientMock.getContext.mockReturnValueOnce({});
+      vi.clearAllMocks();
+
+      await provider.onContextChange({}, { targetingKey: "user-2" });
+      expect(reflagClientMock.stop).toHaveBeenCalledTimes(1);
+      expect(mockReflagClient).toHaveBeenCalledWith({
+        publishableKey,
+        ...defaultContextTranslator({ targetingKey: "user-2" }),
+      });
+      expect(reflagClientMock.setContext).not.toHaveBeenCalled();
+      expect(provider.status).toBe("READY");
     });
   });
 

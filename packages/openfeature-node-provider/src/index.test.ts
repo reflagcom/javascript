@@ -17,6 +17,7 @@ vi.mock("@reflag/node-sdk", () => {
 
 const reflagClientMock = {
   getFlag: vi.fn(),
+  getFlags: vi.fn().mockReturnValue({}),
   getFlagDefinitions: vi.fn().mockReturnValue({ flags: [], segments: [] }),
   initialize: vi.fn().mockResolvedValue({}),
   flush: vi.fn(),
@@ -60,6 +61,7 @@ describe("ReflagNodeProvider", () => {
     reflagClientMock.getFlagDefinitions = vi
       .fn()
       .mockReturnValue({ flags: [{ key: flagKey }], segments: [] });
+    reflagClientMock.getFlags = vi.fn().mockReturnValue({ [flagKey]: value });
     // Mirrors the SDK: the default is used when the flag has no value or a
     // different JSON type. A null default accepts any value.
     reflagClientMock.getFlag = vi.fn(
@@ -235,13 +237,11 @@ describe("ReflagNodeProvider", () => {
         await provider.resolveBooleanEvaluation(testFlagKey, false, context),
       ).toMatchObject({ reason: "TARGETING_MATCH", value: true });
 
-      expect(reflagClientMock.getFlag).toHaveBeenCalledTimes(2);
-      expect(reflagClientMock.getFlag).toHaveBeenCalledWith(
-        { ...reflagContext, enableTracking: false },
-        testFlagKey,
-        null,
-      );
-      expect(reflagClientMock.getFlag).toHaveBeenCalledWith(
+      expect(reflagClientMock.getFlags).toHaveBeenCalledExactlyOnceWith({
+        ...reflagContext,
+        enableTracking: false,
+      });
+      expect(reflagClientMock.getFlag).toHaveBeenCalledExactlyOnceWith(
         reflagContext,
         testFlagKey,
         false,
@@ -268,33 +268,55 @@ describe("ReflagNodeProvider", () => {
       ).toMatchObject({ reason: "DEFAULT", value: "default" });
     });
 
+    it("returns the default when the flag has no value and the default is null", async () => {
+      mockFlag(undefined);
+
+      expect(
+        await provider.resolveObjectEvaluation(testFlagKey, null, context),
+      ).toMatchObject({ reason: "DEFAULT", value: null });
+    });
+
     it.each([
-      ["boolean", true, false],
-      ["string", "quick", "default"],
-      ["number", 15, 10],
-      ["object", { model: "quick" }, { model: "default" }],
-      ["array", [1, 2], []],
-    ])("resolves a %s value", async (_type, value, def) => {
+      [
+        "boolean",
+        true,
+        (p: ReflagNodeProvider) =>
+          p.resolveBooleanEvaluation(testFlagKey, false, context),
+      ],
+      [
+        "string",
+        "quick",
+        (p: ReflagNodeProvider) =>
+          p.resolveStringEvaluation(testFlagKey, "default", context),
+      ],
+      [
+        "number",
+        15,
+        (p: ReflagNodeProvider) =>
+          p.resolveNumberEvaluation(testFlagKey, 10, context),
+      ],
+      [
+        "object",
+        { model: "quick" },
+        (p: ReflagNodeProvider) =>
+          p.resolveObjectEvaluation(testFlagKey, { model: "default" }, context),
+      ],
+      [
+        "array",
+        [1, 2],
+        (p: ReflagNodeProvider) =>
+          p.resolveObjectEvaluation(testFlagKey, [], context),
+      ],
+      [
+        "JSON null",
+        null,
+        (p: ReflagNodeProvider) =>
+          p.resolveObjectEvaluation(testFlagKey, null, context),
+      ],
+    ])("resolves a %s value", async (_type, value, read) => {
       mockFlag(value);
 
-      const details =
-        typeof def === "boolean"
-          ? await provider.resolveBooleanEvaluation(testFlagKey, def, context)
-          : typeof def === "string"
-            ? await provider.resolveStringEvaluation(testFlagKey, def, context)
-            : typeof def === "number"
-              ? await provider.resolveNumberEvaluation(
-                  testFlagKey,
-                  def,
-                  context,
-                )
-              : await provider.resolveObjectEvaluation(
-                  testFlagKey,
-                  def as any,
-                  context,
-                );
-
-      expect(details).toMatchObject({
+      expect(await read(provider)).toMatchObject({
         reason: "TARGETING_MATCH",
         value,
       });
@@ -321,6 +343,13 @@ describe("ReflagNodeProvider", () => {
         (p: ReflagNodeProvider) =>
           p.resolveNumberEvaluation(testFlagKey, 10, context),
         10,
+      ],
+      [
+        "string read of JSON null",
+        null,
+        (p: ReflagNodeProvider) =>
+          p.resolveStringEvaluation(testFlagKey, "default", context),
+        "default",
       ],
       [
         "object read of an array",
