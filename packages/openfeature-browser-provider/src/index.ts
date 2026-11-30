@@ -115,7 +115,16 @@ export class ReflagBrowserSDKProvider implements Provider {
     _oldContext: EvaluationContext,
     newContext: EvaluationContext,
   ): Promise<void> {
-    const context = this._contextTranslator(newContext);
+    // Match initialize(): context from the provider options, overridden by
+    // the translated OpenFeature context.
+    const { user, company, other, otherContext } = this._clientOptions;
+    const context = {
+      user,
+      company,
+      other,
+      otherContext,
+      ...this._contextTranslator(newContext),
+    };
     const client = this._client;
     if (!client) {
       await this.initialize(newContext);

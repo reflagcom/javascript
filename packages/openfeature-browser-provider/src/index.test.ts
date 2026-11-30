@@ -98,6 +98,21 @@ describe("ReflagBrowserSDKProvider", () => {
       );
     });
 
+    it("onContextChange keeps context from the provider options", async () => {
+      const p = new ReflagBrowserSDKProvider({
+        publishableKey,
+        other: { environment: "production" },
+      });
+      await p.initialize({ targetingKey: "user-1" });
+      vi.clearAllMocks();
+
+      await p.onContextChange({}, { targetingKey: "user-2" });
+      expect(reflagClientMock.setContext).toHaveBeenCalledWith({
+        other: { environment: "production" },
+        ...defaultContextTranslator({ targetingKey: "user-2" }),
+      });
+    });
+
     it("onContextChange starts a new client when the first user ID arrives", async () => {
       await provider.initialize();
       reflagClientMock.getContext.mockReturnValueOnce({});
@@ -274,33 +289,29 @@ describe("ReflagBrowserSDKProvider", () => {
     });
 
     it.each([
-      ["boolean", true, false, true],
-      ["string", "quick", "default", "quick"],
-      ["number", 15, 10, 15],
-      ["object", { model: "quick" }, { model: "default" }, { model: "quick" }],
-      ["array", [1, 2], [], [1, 2]],
-    ])(
-      "resolves a %s value with its variant",
-      (_type, value, def, expected) => {
-        mockFlag(value, "variant-1");
+      ["boolean", true, () => ofClient.getBooleanDetails(testFlagKey, false)],
+      [
+        "string",
+        "quick",
+        () => ofClient.getStringDetails(testFlagKey, "default"),
+      ],
+      ["number", 15, () => ofClient.getNumberDetails(testFlagKey, 10)],
+      [
+        "object",
+        { model: "quick" },
+        () => ofClient.getObjectDetails(testFlagKey, { model: "default" }),
+      ],
+      ["array", [1, 2], () => ofClient.getObjectDetails(testFlagKey, [])],
+    ])("resolves a %s value with its variant", (_type, value, read) => {
+      mockFlag(value, "variant-1");
 
-        const details =
-          typeof def === "boolean"
-            ? ofClient.getBooleanDetails(testFlagKey, def)
-            : typeof def === "string"
-              ? ofClient.getStringDetails(testFlagKey, def)
-              : typeof def === "number"
-                ? ofClient.getNumberDetails(testFlagKey, def)
-                : ofClient.getObjectDetails(testFlagKey, def as any);
-
-        expect(details).toMatchObject({
-          flagKey: testFlagKey,
-          reason: "TARGETING_MATCH",
-          variant: "variant-1",
-          value: expected,
-        });
-      },
-    );
+      expect(read()).toMatchObject({
+        flagKey: testFlagKey,
+        reason: "TARGETING_MATCH",
+        variant: "variant-1",
+        value,
+      });
+    });
 
     it.each([
       [
