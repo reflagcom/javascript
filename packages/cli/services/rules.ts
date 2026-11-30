@@ -16,7 +16,7 @@ export function getCopilotInstructions() {
 const rules = /* markdown */ `
 # Reflag SDK v2
 
-These instructions apply to the Node.js, Browser, React, Vue and React Native SDKs, version 2. The OpenFeature providers still use SDK v1; don't mix their code or generated types with v2.
+These instructions apply to the Node.js, Browser, React, Vue and React Native SDKs, version 2.
 
 ## Reading flags
 

@@ -208,6 +208,4 @@ See the [Expo](https://github.com/reflagcom/javascript/tree/main/packages/react-
 - If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time.
 - If you generate type declarations, regenerate them with the v2 CLI.
 
-The OpenFeature providers still use SDK v1.
-
 See the [migration guide](https://docs.reflag.com/supported-languages/migrating-from-v1) for the full steps.

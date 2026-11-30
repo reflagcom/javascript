@@ -1,12 +1,12 @@
 import { ProviderStatus } from "@openfeature/server-sdk";
 import { beforeEach, describe, expect, it, Mock, vi } from "vitest";
 
-import { ReflagClient } from "@reflag/node-sdk-v1";
+import { ReflagClient } from "@reflag/node-sdk";
 
 import { defaultContextTranslator, ReflagNodeProvider } from "./index";
 
-vi.mock("@reflag/node-sdk-v1", () => {
-  const actualModule = vi.importActual("@reflag/node-sdk-v1");
+vi.mock("@reflag/node-sdk", () => {
+  const actualModule = vi.importActual("@reflag/node-sdk");
 
   return {
     __esModule: true,
@@ -17,7 +17,8 @@ vi.mock("@reflag/node-sdk-v1", () => {
 
 const reflagClientMock = {
   getFlag: vi.fn(),
-  getFlagDefinitions: vi.fn().mockReturnValue([]),
+  getFlags: vi.fn().mockReturnValue({}),
+  getFlagDefinitions: vi.fn().mockReturnValue({ flags: [], segments: [] }),
   initialize: vi.fn().mockResolvedValue({}),
   flush: vi.fn(),
   track: vi.fn(),
@@ -56,31 +57,23 @@ describe("ReflagNodeProvider", () => {
 
   let mockTranslatorFn: Mock;
 
-  function mockFlag(
-    enabled: boolean,
-    configKey?: string | null,
-    configPayload?: any,
-    flagKey = testFlagKey,
-  ) {
-    const config = {
-      key: configKey,
-      payload: configPayload,
-    };
-
-    reflagClientMock.getFlag = vi.fn().mockReturnValue({
-      isEnabled: enabled,
-      config,
-    });
-
-    // Mock getFlagDefinitions to return feature definitions that include the specified flag
-    reflagClientMock.getFlagDefinitions = vi.fn().mockReturnValue([
-      {
-        key: flagKey,
-        description: "Test flag",
-        flag: {},
-        config: {},
+  function mockFlag(value: unknown, flagKey = testFlagKey) {
+    reflagClientMock.getFlagDefinitions = vi
+      .fn()
+      .mockReturnValue({ flags: [{ key: flagKey }], segments: [] });
+    reflagClientMock.getFlags = vi.fn().mockReturnValue({ [flagKey]: value });
+    // Mirrors the SDK: the default is used when the flag has no value or a
+    // different JSON type. A null default accepts any value.
+    reflagClientMock.getFlag = vi.fn(
+      (_context: unknown, _key: string, def: unknown) => {
+        const type = (v: unknown) =>
+          v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
+        return value === undefined ||
+          (def !== null && type(value) !== type(def))
+          ? def
+          : value;
       },
-    ]);
+    );
   }
 
   beforeEach(async () => {
@@ -192,6 +185,7 @@ describe("ReflagNodeProvider", () => {
       expect(reflagClientMock.getFlag).toHaveBeenCalledWith(
         reflagContext,
         testFlagKey,
+        false,
       );
     });
   });
@@ -221,7 +215,7 @@ describe("ReflagNodeProvider", () => {
     });
 
     it("returns error if flag is not found", async () => {
-      mockFlag(true, "key", true);
+      mockFlag(true);
       const val = await provider.resolveBooleanEvaluation(
         "missing-key",
         true,
@@ -233,51 +227,26 @@ describe("ReflagNodeProvider", () => {
         errorCode: "FLAG_NOT_FOUND",
         value: true,
       });
+      expect(reflagClientMock.getFlag).not.toHaveBeenCalled();
     });
 
-    it("calls the client correctly when evaluating", async () => {
-      mockFlag(true, "key", true);
+    it("records exactly one check per evaluation", async () => {
+      mockFlag(true);
 
-      const val = await provider.resolveBooleanEvaluation(
-        testFlagKey,
-        false,
-        context,
-      );
+      expect(
+        await provider.resolveBooleanEvaluation(testFlagKey, false, context),
+      ).toMatchObject({ reason: "TARGETING_MATCH", value: true });
 
-      expect(val).toMatchObject({
-        reason: "TARGETING_MATCH",
-        value: true,
+      expect(reflagClientMock.getFlags).toHaveBeenCalledExactlyOnceWith({
+        ...reflagContext,
+        enableTracking: false,
       });
-
-      expect(reflagClientMock.getFlagDefinitions).toHaveBeenCalled();
-      expect(reflagClientMock.getFlag).toHaveBeenCalledWith(
+      expect(reflagClientMock.getFlag).toHaveBeenCalledExactlyOnceWith(
         reflagContext,
         testFlagKey,
+        false,
       );
     });
-
-    it.each([
-      [true, false, true, "TARGETING_MATCH", undefined],
-      [undefined, true, true, "ERROR", "FLAG_NOT_FOUND"],
-      [undefined, false, false, "ERROR", "FLAG_NOT_FOUND"],
-    ])(
-      "should return the correct result when evaluating boolean. enabled: %s, value: %s, default: %s, expected: %s, reason: %s, errorCode: %s`",
-      async (enabled, def, expected, reason, errorCode) => {
-        const configKey = enabled !== undefined ? "variant-1" : undefined;
-
-        mockFlag(enabled ?? false, configKey);
-        const flagKey = enabled ? testFlagKey : "missing-key";
-
-        expect(
-          await provider.resolveBooleanEvaluation(flagKey, def, context),
-        ).toMatchObject({
-          reason,
-          value: expected,
-          ...(configKey ? { variant: configKey } : {}),
-          ...(errorCode ? { errorCode } : {}),
-        });
-      },
-    );
 
     it("should return error when context is missing user ID", async () => {
       mockTranslatorFn.mockReturnValue({ user: {} });
@@ -291,58 +260,124 @@ describe("ReflagNodeProvider", () => {
       });
     });
 
-    it("should return error when evaluating number", async () => {
+    it("returns the default when the flag has no value", async () => {
+      mockFlag(undefined);
+
       expect(
-        await provider.resolveNumberEvaluation(testFlagKey, 1),
-      ).toMatchObject({
-        reason: "ERROR",
-        errorCode: "GENERAL",
-        value: 1,
+        await provider.resolveStringEvaluation(testFlagKey, "default", context),
+      ).toMatchObject({ reason: "DEFAULT", value: "default" });
+    });
+
+    it("returns the default when the flag has no value and the default is null", async () => {
+      mockFlag(undefined);
+
+      expect(
+        await provider.resolveObjectEvaluation(testFlagKey, null, context),
+      ).toMatchObject({ reason: "DEFAULT", value: null });
+    });
+
+    it.each([
+      [
+        "boolean",
+        true,
+        (p: ReflagNodeProvider) =>
+          p.resolveBooleanEvaluation(testFlagKey, false, context),
+      ],
+      [
+        "string",
+        "quick",
+        (p: ReflagNodeProvider) =>
+          p.resolveStringEvaluation(testFlagKey, "default", context),
+      ],
+      [
+        "number",
+        15,
+        (p: ReflagNodeProvider) =>
+          p.resolveNumberEvaluation(testFlagKey, 10, context),
+      ],
+      [
+        "object",
+        { model: "quick" },
+        (p: ReflagNodeProvider) =>
+          p.resolveObjectEvaluation(testFlagKey, { model: "default" }, context),
+      ],
+      [
+        "array",
+        [1, 2],
+        (p: ReflagNodeProvider) =>
+          p.resolveObjectEvaluation(testFlagKey, [], context),
+      ],
+      [
+        "JSON null",
+        null,
+        (p: ReflagNodeProvider) =>
+          p.resolveObjectEvaluation(testFlagKey, null, context),
+      ],
+    ])("resolves a %s value", async (_type, value, read) => {
+      mockFlag(value);
+
+      expect(await read(provider)).toMatchObject({
+        reason: "TARGETING_MATCH",
+        value,
       });
     });
 
     it.each([
-      ["key-1", "default", "key-1", "TARGETING_MATCH"],
-      [null, "default", "default", "DEFAULT"],
-      [undefined, "default", "default", "DEFAULT"],
+      [
+        "boolean read of a string",
+        "quick",
+        (p: ReflagNodeProvider) =>
+          p.resolveBooleanEvaluation(testFlagKey, true, context),
+        true,
+      ],
+      [
+        "string read of a boolean",
+        true,
+        (p: ReflagNodeProvider) =>
+          p.resolveStringEvaluation(testFlagKey, "default", context),
+        "default",
+      ],
+      [
+        "number read of a string",
+        "15",
+        (p: ReflagNodeProvider) =>
+          p.resolveNumberEvaluation(testFlagKey, 10, context),
+        10,
+      ],
+      [
+        "string read of JSON null",
+        null,
+        (p: ReflagNodeProvider) =>
+          p.resolveStringEvaluation(testFlagKey, "default", context),
+        "default",
+      ],
+      [
+        "object read of an array",
+        [1],
+        (p: ReflagNodeProvider) =>
+          p.resolveObjectEvaluation(testFlagKey, { a: 1 }, context),
+        { a: 1 },
+      ],
     ])(
-      "should return the correct result when evaluating string. variant: %s, def: %s, expected: %s, reason: %s, errorCode: %s`",
-      async (variant, def, expected, reason) => {
-        mockFlag(true, variant, {});
-        expect(
-          await provider.resolveStringEvaluation(testFlagKey, def, context),
-        ).toMatchObject({
-          reason,
+      "returns TYPE_MISMATCH for a %s",
+      async (_name, value, read, expected) => {
+        mockFlag(value);
+
+        expect(await read(provider)).toMatchObject({
+          reason: "ERROR",
+          errorCode: "TYPE_MISMATCH",
           value: expected,
-          ...(variant ? { variant } : {}),
         });
       },
     );
 
-    it.each([
-      [{}, { a: 1 }, {}, "TARGETING_MATCH", undefined],
-      ["string", "default", "string", "TARGETING_MATCH", undefined],
-      [15, -15, 15, "TARGETING_MATCH", undefined],
-      [true, false, true, "TARGETING_MATCH", undefined],
-      [null, { a: 2 }, { a: 2 }, "ERROR", "TYPE_MISMATCH"],
-      [100, "string", "string", "ERROR", "TYPE_MISMATCH"],
-      [true, 1337, 1337, "ERROR", "TYPE_MISMATCH"],
-      ["string", 1337, 1337, "ERROR", "TYPE_MISMATCH"],
-      [undefined, "default", "default", "ERROR", "TYPE_MISMATCH"],
-    ])(
-      "should return the correct result when evaluating object. payload: %s, default: %s, expected: %s, reason: %s, errorCode: %s`",
-      async (value, def, expected, reason, errorCode) => {
-        const configKey = value === undefined ? undefined : "config-key";
-        mockFlag(true, configKey, value);
-        expect(
-          await provider.resolveObjectEvaluation(testFlagKey, def, context),
-        ).toMatchObject({
-          reason,
-          value: expected,
-          ...(errorCode ? { errorCode, variant: configKey } : {}),
-        });
-      },
-    );
+    it("accepts any JSON value with a null object default", async () => {
+      mockFlag({ a: 1 });
+
+      expect(
+        await provider.resolveObjectEvaluation(testFlagKey, null, context),
+      ).toMatchObject({ reason: "TARGETING_MATCH", value: { a: 1 } });
+    });
   });
 
   describe("track", () => {

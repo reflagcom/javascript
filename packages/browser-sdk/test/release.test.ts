@@ -42,9 +42,11 @@ describe("framework v1/v2 release isolation", () => {
     );
   });
 
-  test("keeps the unchanged OpenFeature Browser provider on published v1", () => {
-    expect(openfeature.dependencies["@reflag/browser-sdk"]).toBe("1.7.4");
-    expect(openfeatureRequire.resolve("@reflag/browser-sdk")).not.toBe(
+  test("uses workspace v2 for the OpenFeature Browser provider", () => {
+    expect(openfeature.dependencies["@reflag/browser-sdk"]).toBe(
+      `^${browser.version}`,
+    );
+    expect(openfeatureRequire.resolve("@reflag/browser-sdk")).toBe(
       resolve(__dirname, "../dist/reflag-browser-sdk.umd.js"),
     );
   });
