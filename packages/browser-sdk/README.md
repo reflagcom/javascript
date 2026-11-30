@@ -122,7 +122,7 @@ try {
 }
 ```
 
-Each entry includes the flag's `key`, `name`, `description` and `value`, and whether the user or company has opted in. User and company opt-ins are independent, and the user or company you opt in must have an `id`. `setOptIn()` resolves once the new flag values have loaded. Check `response.ok` and catch errors, as in the example. If the list fails to load, it stays empty; call `reflag.refresh()` to retry.
+Each entry includes the flag's `key`, `name`, `description`, a Boolean `value`, and whether the user or company has opted in. User and company opt-ins are independent, and the user or company you opt in must have an `id`. `setOptIn()` resolves once the new flag values have loaded. Check `response.ok` and catch errors, as in the example. If the list fails to load, it stays empty; call `reflag.refresh()` to retry.
 
 ## Tracking, feedback and events
 
@@ -137,7 +137,7 @@ Use `track(eventName, attributes?)`, `feedback(payload)` and `requestFeedback({ 
 - Use the client's `track()` and `requestFeedback()` instead of the flag's.
 - `setFlagOverride(key, value)` takes the value directly; pass `undefined` to remove an override.
 - `getFlags()` returns all flag values and records a check for each. Replace `getFeatures()` and `getFeature(key)` with `getFlags()` and `getFlag(key)`; the feature-named methods are removed.
-- Opt-in entries from `getOptInFlags()` have the flag's `value` instead of `isEnabled`.
+- Opt-in entries from `getOptInFlags()` have a Boolean `value` instead of `isEnabled`.
 - Remove `fallbackFlags` and pass a default to each read instead, such as `getFlag("huddles", true)`.
 - If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time.
 - If you generate type declarations, regenerate them with the v2 CLI.

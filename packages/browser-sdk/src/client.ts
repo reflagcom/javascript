@@ -1210,7 +1210,7 @@ export class ReflagClient {
               {
                 key,
                 ...metadata,
-                value: flag.value,
+                value: flag.value === true,
               } satisfies OptInFlag,
             ]
           : [];

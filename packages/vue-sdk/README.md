@@ -109,7 +109,7 @@ const sendFeedback = useSendFeedback();
 await sendFeedback({ flagKey: "huddles", score: 5 });
 ```
 
-Each entry includes the flag's `key`, `name`, `description` and `value`, and whether the user or company has opted in. User and company opt-ins are independent, and the user or company you opt in must have an `id`. `setOptIn()` resolves once the new flag values have loaded. Check `response.ok` and catch errors, as in the example. If the list fails to load, it stays empty; call `useClient().refresh()` to retry.
+Each entry includes the flag's `key`, `name`, `description`, a Boolean `value`, and whether the user or company has opted in. User and company opt-ins are independent, and the user or company you opt in must have an `id`. `setOptIn()` resolves once the new flag values have loaded. Check `response.ok` and catch errors, as in the example. If the list fails to load, it stays empty; call `useClient().refresh()` to retry.
 
 Set `enableTracking: false` to stop sending checks and events, or `offline` to skip all requests. See [Browser feedback documentation](../browser-sdk/FEEDBACK.md) for prompting/UI options.
 
@@ -133,7 +133,7 @@ Registered flags get autocompletion for their keys and type checks for the defau
 - Move remote config to a multivariate flag and read it with a default, such as `useFlag("model", "quick")`. Existing remote config isn't converted automatically.
 - Use `useTrack()` and `useRequestFeedback()` instead of the flag's `track()` and `requestFeedback()`.
 - Use the `setOptIn` function returned by `useOptInFlags()`. `useSetOptIn()` still works but is deprecated.
-- Opt-in entries have the flag's `value` instead of `isEnabled`.
+- Opt-in entries have a Boolean `value` instead of `isEnabled`.
 - Remove `fallbackFlags` and pass a default to each read instead, such as `useFlag("huddles", true)`.
 - If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time.
 - If you generate type declarations, regenerate them with the v2 CLI.

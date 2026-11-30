@@ -12,6 +12,10 @@ export function GeneratedOptInTypes() {
 
   for (const flag of flags.value) {
     void setOptIn(flag.key, { optedIn: !flag.userOptedIn });
+    const on: boolean = flag.value;
+    void on;
+    // @ts-expect-error opt-in entries use value instead of isEnabled
+    void flag.isEnabled;
   }
 
   const loading: boolean = isLoading.value;

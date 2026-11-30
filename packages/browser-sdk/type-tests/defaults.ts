@@ -22,3 +22,11 @@ const fallback: Settings = { model: "quick", limits: [1] };
 const _interface: Settings = client.getFlag("settings", fallback);
 // @ts-expect-error literal defaults widen to string, not a specific authored variant
 const _literal: "quick" = client.getFlag("model", "quick");
+
+for (const flag of client.getOptInFlags()) {
+  const _on: boolean = flag.value;
+  // @ts-expect-error opt-in entries use value instead of isEnabled
+  void flag.isEnabled;
+}
+// @ts-expect-error getFeatures was removed; use getFlags
+client.getFeatures();
