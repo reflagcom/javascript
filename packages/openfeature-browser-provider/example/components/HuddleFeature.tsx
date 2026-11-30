@@ -9,11 +9,13 @@ import React from "react";
 import { track } from "@/app/featureManagement";
 
 const flagKey = "huddle";
+// A multivariate flag whose variants hold the huddle settings.
+const settingsFlagKey = "huddle-settings";
 
 export const HuddleFeature = () => {
   const isEnabled = useBooleanFlagValue(flagKey, false);
   const { variant: huddleMeetingProvider, value: config } =
-    useObjectFlagDetails(flagKey, {
+    useObjectFlagDetails(settingsFlagKey, {
       joinUrl: "https://zoom.us/join",
     });
 

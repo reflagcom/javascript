@@ -15,7 +15,20 @@ import {
   ClientOptions,
   Context as ReflagContext,
   ReflagClient,
-} from "@reflag/node-sdk-v1";
+} from "@reflag/node-sdk";
+
+function jsonType(value: JsonValue): string {
+  return value === null
+    ? "null"
+    : Array.isArray(value)
+      ? "array"
+      : typeof value;
+}
+
+// A `null` default accepts any JSON value, as in the Reflag SDKs.
+function isTypeMismatch(value: JsonValue, defaultValue: JsonValue) {
+  return defaultValue !== null && jsonType(value) !== jsonType(defaultValue);
+}
 
 type ProviderOptions = ClientOptions & {
   contextTranslator?: (context: EvaluationContext) => ReflagContext;
@@ -77,10 +90,7 @@ export class ReflagNodeProvider implements Provider {
   private resolveFlag<T extends JsonValue>(
     flagKey: string,
     defaultValue: T,
-    context: ReflagContext,
-    resolveFn: (
-      feature: ReturnType<typeof this._client.getFlag>,
-    ) => Promise<ResolutionDetails<T>>,
+    evaluationContext: EvaluationContext,
   ): Promise<ResolutionDetails<T>> {
     if (this.status !== ServerProviderStatus.READY) {
       return Promise.resolve({
@@ -91,6 +101,7 @@ export class ReflagNodeProvider implements Provider {
       });
     }
 
+    const context = this.contextTranslator(evaluationContext);
     if (!context.user?.id) {
       return Promise.resolve({
         value: defaultValue,
@@ -100,16 +111,50 @@ export class ReflagNodeProvider implements Provider {
       });
     }
 
-    const featureDefs = this._client.getFlagDefinitions();
-    if (featureDefs.some(({ key }) => key === flagKey)) {
-      return resolveFn(this._client.getFlag(context, flagKey));
+    const exists = this._client
+      .getFlagDefinitions()
+      .flags.some(({ key }) => key === flagKey);
+    if (!exists) {
+      return Promise.resolve({
+        value: defaultValue,
+        reason: StandardResolutionReasons.ERROR,
+        errorCode: ErrorCode.FLAG_NOT_FOUND,
+        errorMessage: `Flag ${flagKey} not found`,
+      });
+    }
+
+    // Read the raw value without recording a check, then read again with the
+    // default so the SDK records one check for the value we return.
+    const raw = this._client.getFlag(
+      { ...context, enableTracking: false },
+      flagKey,
+      null,
+    ) as JsonValue;
+    const value = this._client.getFlag(
+      context,
+      flagKey,
+      defaultValue,
+    ) as unknown as T;
+
+    if (raw === null && defaultValue !== null) {
+      return Promise.resolve({
+        value: defaultValue,
+        reason: StandardResolutionReasons.DEFAULT,
+      });
+    }
+
+    if (isTypeMismatch(raw, defaultValue)) {
+      return Promise.resolve({
+        value: defaultValue,
+        reason: StandardResolutionReasons.ERROR,
+        errorCode: ErrorCode.TYPE_MISMATCH,
+        errorMessage: `Expected a value of type \`${jsonType(defaultValue)}\` but got \`${jsonType(raw)}\`.`,
+      });
     }
 
     return Promise.resolve({
-      value: defaultValue,
-      reason: StandardResolutionReasons.ERROR,
-      errorCode: ErrorCode.FLAG_NOT_FOUND,
-      errorMessage: `Flag ${flagKey} not found`,
+      value,
+      reason: StandardResolutionReasons.TARGETING_MATCH,
     });
   }
 
@@ -118,18 +163,7 @@ export class ReflagNodeProvider implements Provider {
     defaultValue: boolean,
     context: EvaluationContext,
   ): Promise<ResolutionDetails<boolean>> {
-    return this.resolveFlag(
-      flagKey,
-      defaultValue,
-      this.contextTranslator(context),
-      (feature) => {
-        return Promise.resolve({
-          value: feature.isEnabled,
-          variant: feature.config?.key,
-          reason: StandardResolutionReasons.TARGETING_MATCH,
-        });
-      },
-    );
+    return this.resolveFlag(flagKey, defaultValue, context);
   }
 
   resolveStringEvaluation(
@@ -137,38 +171,15 @@ export class ReflagNodeProvider implements Provider {
     defaultValue: string,
     context: EvaluationContext,
   ): Promise<ResolutionDetails<string>> {
-    return this.resolveFlag(
-      flagKey,
-      defaultValue,
-      this.contextTranslator(context),
-      (feature) => {
-        if (!feature.config.key) {
-          return Promise.resolve({
-            value: defaultValue,
-            reason: StandardResolutionReasons.DEFAULT,
-          });
-        }
-
-        return Promise.resolve({
-          value: feature.config.key as string,
-          variant: feature.config.key,
-          reason: StandardResolutionReasons.TARGETING_MATCH,
-        });
-      },
-    );
+    return this.resolveFlag(flagKey, defaultValue, context);
   }
 
   resolveNumberEvaluation(
-    _flagKey: string,
+    flagKey: string,
     defaultValue: number,
+    context: EvaluationContext,
   ): Promise<ResolutionDetails<number>> {
-    return Promise.resolve({
-      value: defaultValue,
-      reason: StandardResolutionReasons.ERROR,
-      errorCode: ErrorCode.GENERAL,
-      errorMessage:
-        "Reflag doesn't support this method. Use `resolveObjectEvaluation` instead.",
-    });
+    return this.resolveFlag(flagKey, defaultValue, context);
   }
 
   resolveObjectEvaluation<T extends JsonValue>(
@@ -176,35 +187,7 @@ export class ReflagNodeProvider implements Provider {
     defaultValue: T,
     context: EvaluationContext,
   ): Promise<ResolutionDetails<T>> {
-    return this.resolveFlag(
-      flagKey,
-      defaultValue,
-      this.contextTranslator(context),
-      (feature) => {
-        const expType = typeof defaultValue;
-        const payloadType = typeof feature.config.payload;
-
-        if (
-          feature.config.payload === undefined ||
-          feature.config.payload === null ||
-          payloadType !== expType
-        ) {
-          return Promise.resolve({
-            value: defaultValue,
-            variant: feature.config.key,
-            reason: StandardResolutionReasons.ERROR,
-            errorCode: ErrorCode.TYPE_MISMATCH,
-            errorMessage: `Expected remote config payload of type \`${expType}\` but got \`${payloadType}\`.`,
-          });
-        }
-
-        return Promise.resolve({
-          value: feature.config.payload,
-          variant: feature.config.key,
-          reason: StandardResolutionReasons.TARGETING_MATCH,
-        });
-      },
-    );
+    return this.resolveFlag(flagKey, defaultValue, context);
   }
 
   track(

@@ -23,8 +23,9 @@ describe("ReflagBrowserSDKProvider", () => {
   let provider: ReflagBrowserSDKProvider;
   let ofClient: Client;
   const reflagClientMock = {
-    getFlags: vi.fn(),
+    getFlagResults: vi.fn(),
     getFlag: vi.fn(),
+    setContext: vi.fn().mockResolvedValue(undefined),
     initialize: vi.fn().mockResolvedValue({}),
     track: vi.fn(),
     stop: vi.fn(),
@@ -75,7 +76,7 @@ describe("ReflagBrowserSDKProvider", () => {
       expect(reflagClientMock.stop).toHaveBeenCalledTimes(1);
     });
 
-    it("onContextChange re-initializes client", async () => {
+    it("onContextChange initializes the client if needed", async () => {
       const p = new ReflagBrowserSDKProvider({ publishableKey });
       expect(p["_client"]).toBeUndefined();
       expect(mockReflagClient).toHaveBeenCalledTimes(0);
@@ -83,6 +84,17 @@ describe("ReflagBrowserSDKProvider", () => {
       await p.onContextChange({}, {});
       expect(mockReflagClient).toHaveBeenCalledTimes(1);
       expect(p["_client"]).toBeDefined();
+    });
+
+    it("onContextChange updates the existing client's context", async () => {
+      await provider.initialize();
+      vi.clearAllMocks();
+
+      await provider.onContextChange({}, { targetingKey: "user-2" });
+      expect(mockReflagClient).not.toHaveBeenCalled();
+      expect(reflagClientMock.setContext).toHaveBeenCalledWith(
+        defaultContextTranslator({ targetingKey: "user-2" }),
+      );
     });
   });
 
@@ -177,29 +189,19 @@ describe("ReflagBrowserSDKProvider", () => {
       await provider.initialize();
     });
 
-    function mockFlag(
-      enabled: boolean,
-      configKey?: string | null,
-      configPayload?: any,
-    ) {
-      const config = {
-        key: configKey,
-        payload: configPayload,
-      };
-
-      reflagClientMock.getFlag = vi.fn().mockReturnValue({
-        isEnabled: enabled,
-        config,
+    function mockFlag(value: unknown, variantKey?: string) {
+      reflagClientMock.getFlagResults = vi.fn().mockReturnValue({
+        [testFlagKey]: { value, variantKey, resolved: value !== undefined },
       });
-
-      reflagClientMock.getFlags = vi.fn().mockReturnValue({
-        [testFlagKey]: {
-          isEnabled: enabled,
-          config: {
-            key: "key",
-            payload: configPayload,
-          },
-        },
+      // Mirrors the SDK: the default is used when the flag has no value or a
+      // different JSON type.
+      reflagClientMock.getFlag = vi.fn((_key: string, def: unknown) => {
+        const type = (v: unknown) =>
+          v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
+        return value === undefined ||
+          (def !== null && type(value) !== type(def))
+          ? def
+          : value;
       });
     }
 
@@ -218,7 +220,7 @@ describe("ReflagBrowserSDKProvider", () => {
     });
 
     it("returns error if flag is not found", async () => {
-      mockFlag(true, "key", true);
+      mockFlag(true, "on");
       const val = ofClient.getBooleanDetails("missing-key", true);
 
       expect(val).toMatchObject({
@@ -228,10 +230,11 @@ describe("ReflagBrowserSDKProvider", () => {
         errorCode: "FLAG_NOT_FOUND",
         value: true,
       });
+      expect(reflagClientMock.getFlag).not.toHaveBeenCalled();
     });
 
-    it("calls the client correctly when evaluating", async () => {
-      mockFlag(true, "key", true);
+    it("reads the flag through getFlag so a check is recorded", async () => {
+      mockFlag(true, "on");
 
       const val = ofClient.getBooleanDetails(testFlagKey, false);
 
@@ -239,90 +242,93 @@ describe("ReflagBrowserSDKProvider", () => {
         flagKey: testFlagKey,
         flagMetadata: {},
         reason: "TARGETING_MATCH",
-        variant: "key",
+        variant: "on",
         value: true,
       });
-
-      expect(reflagClientMock.getFlags).toHaveBeenCalled();
-      expect(reflagClientMock.getFlag).toHaveBeenCalledWith(testFlagKey);
+      expect(reflagClientMock.getFlag).toHaveBeenCalledWith(testFlagKey, false);
     });
 
-    it.each([
-      [true, false, true, "TARGETING_MATCH", undefined],
-      [undefined, true, true, "ERROR", "FLAG_NOT_FOUND"],
-      [undefined, false, false, "ERROR", "FLAG_NOT_FOUND"],
-    ])(
-      "should return the correct result when evaluating boolean. enabled: %s, value: %s, default: %s, expected: %s, reason: %s, errorCode: %s`",
-      (enabled, def, expected, reason, errorCode) => {
-        const configKey = enabled !== undefined ? "variant-1" : undefined;
-        const flagKey = enabled ? testFlagKey : "missing-key";
+    it("returns the default when the flag has no value", async () => {
+      mockFlag(undefined);
 
-        mockFlag(enabled ?? false, configKey);
-
-        expect(ofClient.getBooleanDetails(flagKey, def)).toMatchObject({
-          flagKey,
-          flagMetadata: {},
-          reason,
-          value: expected,
-          ...(errorCode ? { errorCode } : {}),
-          ...(configKey ? { variant: configKey } : {}),
-        });
-      },
-    );
-
-    it("should return error when evaluating number", async () => {
-      expect(ofClient.getNumberDetails(testFlagKey, 1)).toMatchObject({
-        flagKey: testFlagKey,
-        flagMetadata: {},
-        reason: "ERROR",
-        errorCode: "GENERAL",
-        value: 1,
+      expect(ofClient.getStringDetails(testFlagKey, "default")).toMatchObject({
+        reason: "DEFAULT",
+        value: "default",
       });
     });
 
     it.each([
-      ["key-1", "default", "key-1", "TARGETING_MATCH"],
-      [null, "default", "default", "DEFAULT"],
-      [undefined, "default", "default", "DEFAULT"],
+      ["boolean", true, false, true],
+      ["string", "quick", "default", "quick"],
+      ["number", 15, 10, 15],
+      ["object", { model: "quick" }, { model: "default" }, { model: "quick" }],
+      ["array", [1, 2], [], [1, 2]],
     ])(
-      "should return the correct result when evaluating string. variant: %s, def: %s, expected: %s, reason: %s, errorCode: %s`",
-      (variant, def, expected, reason) => {
-        mockFlag(true, variant, {});
-        expect(ofClient.getStringDetails(testFlagKey, def)).toMatchObject({
+      "resolves a %s value with its variant",
+      (_type, value, def, expected) => {
+        mockFlag(value, "variant-1");
+
+        const details =
+          typeof def === "boolean"
+            ? ofClient.getBooleanDetails(testFlagKey, def)
+            : typeof def === "string"
+              ? ofClient.getStringDetails(testFlagKey, def)
+              : typeof def === "number"
+                ? ofClient.getNumberDetails(testFlagKey, def)
+                : ofClient.getObjectDetails(testFlagKey, def as any);
+
+        expect(details).toMatchObject({
           flagKey: testFlagKey,
-          flagMetadata: {},
-          reason,
+          reason: "TARGETING_MATCH",
+          variant: "variant-1",
           value: expected,
-          ...(variant ? { variant } : {}),
         });
       },
     );
 
     it.each([
-      ["one", {}, { a: 1 }, {}, "TARGETING_MATCH", undefined],
-      ["two", "string", "default", "string", "TARGETING_MATCH", undefined],
-      ["three", 15, 16, 15, "TARGETING_MATCH", undefined],
-      ["four", true, true, true, "TARGETING_MATCH", undefined],
-      ["five", 100, "string", "string", "ERROR", "TYPE_MISMATCH"],
-      ["six", 1337, true, true, "ERROR", "TYPE_MISMATCH"],
-      ["seven", "string", 1337, 1337, "ERROR", "TYPE_MISMATCH"],
-      [undefined, null, { a: 2 }, { a: 2 }, "ERROR", "TYPE_MISMATCH"],
-      [undefined, undefined, "a", "a", "ERROR", "TYPE_MISMATCH"],
-    ])(
-      "should return the correct result when evaluating object. variant: %s, value: %s, default: %s, expected: %s, reason: %s, errorCode: %s`",
-      (variant, value, def, expected, reason, errorCode) => {
-        mockFlag(true, variant, value);
+      [
+        "boolean read of a string",
+        "quick",
+        () => ofClient.getBooleanDetails(testFlagKey, true),
+        true,
+      ],
+      [
+        "string read of a boolean",
+        true,
+        () => ofClient.getStringDetails(testFlagKey, "default"),
+        "default",
+      ],
+      [
+        "number read of a string",
+        "15",
+        () => ofClient.getNumberDetails(testFlagKey, 10),
+        10,
+      ],
+      [
+        "object read of an array",
+        [1],
+        () => ofClient.getObjectDetails(testFlagKey, { a: 1 }),
+        { a: 1 },
+      ],
+    ])("returns TYPE_MISMATCH for a %s", (_name, value, read, expected) => {
+      mockFlag(value, "variant-1");
 
-        expect(ofClient.getObjectDetails(testFlagKey, def)).toMatchObject({
-          flagKey: testFlagKey,
-          flagMetadata: {},
-          reason,
-          value: expected,
-          ...(errorCode ? { errorCode } : {}),
-          ...(variant && !errorCode ? { variant } : {}),
-        });
-      },
-    );
+      expect(read()).toMatchObject({
+        reason: "ERROR",
+        errorCode: "TYPE_MISMATCH",
+        value: expected,
+      });
+    });
+
+    it("accepts any JSON value with a null object default", async () => {
+      mockFlag({ a: 1 }, "variant-1");
+
+      expect(ofClient.getObjectDetails(testFlagKey, null)).toMatchObject({
+        reason: "TARGETING_MATCH",
+        value: { a: 1 },
+      });
+    });
   });
 
   describe("track", () => {
