@@ -65,8 +65,9 @@ export function parseAPIFlagsResponse(
         isFlagValue(flag.value) ||
         (bootstrap && flag.resolved === false && flag.value === undefined)
       ) ||
-      !Array.isArray(flag.ruleResults) ||
-      !flag.ruleResults.every(isRuleEvaluationResult) ||
+      (!(bootstrap && flag.ruleResults === undefined) &&
+        (!Array.isArray(flag.ruleResults) ||
+          !flag.ruleResults.every(isRuleEvaluationResult))) ||
       !Array.isArray(flag.errors) ||
       !flag.errors.every(isEvaluationError) ||
       (flag.matchedRuleId !== undefined &&
@@ -111,7 +112,7 @@ export function parseAPIFlagsResponse(
       sourceVersionId: flag.sourceVersionId,
       matchedRuleId: flag.matchedRuleId,
       allocationIndex: flag.allocationIndex,
-      ruleResults: flag.ruleResults,
+      ruleResults: flag.ruleResults ?? [],
       errors: flag.errors,
       ...(flag.optInEnabled === undefined
         ? {}

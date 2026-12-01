@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { BulkEvent } from "../src/bulkQueue";
 import { BootstrappedState, ReflagClient } from "../src/client";
-import { RawFlags } from "../src/flag/flags";
 import { flagResponse, selectedFlag } from "./mocks/handlers";
 import { server } from "./mocks/server";
 import { testLogger } from "./testLogger";
@@ -40,7 +39,10 @@ function create(
   clients.push(client);
   return client;
 }
-function bootstrap(flags: RawFlags, flagStateVersion = 1): BootstrappedState {
+function bootstrap(
+  flags: BootstrappedState["flags"],
+  flagStateVersion = 1,
+): BootstrappedState {
   return {
     protocolVersion: 2,
     context: { user: { id: "alice" }, company: { id: "acme" } },
@@ -94,6 +96,29 @@ describe("direct values and root checks", () => {
       expect(checks()[0].evalErrors).toBeUndefined();
     },
   );
+
+  test("bootstraps and records the selected variant without rule results", async () => {
+    const client = create({
+      bootstrappedState: bootstrap({
+        flagA: {
+          value: "enhanced",
+          resolved: true,
+          variantKey: "enhanced",
+          sourceVersionId: "bootstrap-version",
+          errors: [],
+        },
+      }),
+    });
+    expect(client.getFlagResults().flagA.ruleResults).toEqual([]);
+    expect(client.getFlag("flagA", "default")).toBe("enhanced");
+    await client.stop();
+    expect(checks()[0]).toMatchObject({
+      key: "flagA",
+      evalResult: "enhanced",
+      sourceVersionId: "bootstrap-version",
+      evalRuleResults: [],
+    });
+  });
 
   test("forwards v2 diagnostics without adding initialization errors to bootstrap reads", async () => {
     const error = {

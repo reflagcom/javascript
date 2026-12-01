@@ -13,7 +13,13 @@ import {
 } from "./feedback/feedback";
 import * as feedbackLib from "./feedback/ui";
 import { isValidBootstrapSnapshot } from "./flag/bootstrap";
-import { CheckEvent, FlagsClient, OptInFlag, RawFlags } from "./flag/flags";
+import {
+  type BootstrappedFlags,
+  CheckEvent,
+  FlagsClient,
+  OptInFlag,
+  RawFlags,
+} from "./flag/flags";
 import { isValidFlagStateVersion } from "./flag/flagStateVersion";
 import {
   FlagDefaultValue,
@@ -226,7 +232,7 @@ export type FlagDefinitions = Readonly<Array<string>>;
 export type BootstrappedState = {
   protocolVersion: 2;
   context: ReflagContext;
-  flags: RawFlags;
+  flags: BootstrappedFlags;
   flagStateVersion?: number;
 };
 

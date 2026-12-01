@@ -78,9 +78,7 @@ export type OptInFlag = Omit<BrowserOptInFlag, "key"> & {
  */
 export type RawFlags = BrowserRawFlags;
 
-export type BootstrappedFlags = BrowserBootstrappedState & {
-  flags: BrowserRawFlags;
-};
+export type BootstrappedFlags = BrowserBootstrappedState;
 
 const SDK_VERSION = `react-sdk/${version}`;
 

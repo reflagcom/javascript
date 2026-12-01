@@ -179,9 +179,14 @@ const REFRESH_LIMIT_WINDOW_MS = 60 * 1000;
 
 export type FlagOverrides = Record<string, FlagValue | undefined>;
 
+type BootstrappedFlag = Omit<RawFlag, "ruleResults"> & {
+  ruleResults?: RawFlag["ruleResults"];
+};
+export type BootstrappedFlags = Record<string, BootstrappedFlag>;
+
 type BootstrappedState = {
   protocolVersion: 2;
-  flags: RawFlags;
+  flags: BootstrappedFlags;
   flagStateVersion?: number;
 };
 
@@ -476,7 +481,7 @@ export class FlagsClient {
   }
 
   setFetchedFlags(
-    fetchedFlags: RawFlags,
+    fetchedFlags: BootstrappedFlags,
     triggerEvent = true,
     flagStateVersion?: number,
   ) {
@@ -495,7 +500,7 @@ export class FlagsClient {
     // A newly accepted snapshot supersedes any metadata-only request in flight.
     this.optInMetadataFetchVersion++;
     this.setOptInMetadata(validated, flagStateVersion);
-    this.warnMissingFlagContextFields(fetchedFlags);
+    this.warnMissingFlagContextFields(validated);
     this.updateFlags(triggerEvent);
   }
 
