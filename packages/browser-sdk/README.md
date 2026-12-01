@@ -295,12 +295,14 @@ const bootstrappedState = serverClient.getFlagsForBootstrap({
   company: { id: "company456", name: "Acme Inc", plan: "enterprise" },
 });
 
-// Pass the bootstrapped state to the client using your framework's preferred method
+// Pass the bootstrapped state to the client using your framework's preferred method.
+// Escape `<` so flag values or attributes can't close the script tag.
 app.get("/", (req, res) => {
+  const serialized = JSON.stringify(bootstrappedState).replace(/</g, "\\u003c");
   res.set("Content-Type", "text/html");
   res.send(
     Buffer.from(
-      `<script>var bootstrappedState = ${JSON.stringify(bootstrappedState)};</script>
+      `<script>var bootstrappedState = ${serialized};</script>
       <main id="app"></main>`,
     ),
   );
@@ -540,10 +542,14 @@ The Reflag Browser SDK doesn't collect any metadata and HTTP IP addresses are _n
 For tracking individual users, we recommend using something like database ID as userId, as it's unique and doesn't include any PII (personal identifiable information). If, however, you're using e.g. email address as userId, but prefer not to send any PII to Reflag, you can hash the sensitive data before sending it to Reflag:
 
 ```ts
-import reflag from "@reflag/browser-sdk";
+import { ReflagClient } from "@reflag/browser-sdk";
 import { sha256 } from "crypto-hash";
 
-reflag.user(await sha256("john_doe"));
+const reflagClient = new ReflagClient({
+  publishableKey,
+  user: { id: await sha256("john_doe") },
+});
+await reflagClient.initialize();
 ```
 
 ## Use of cookies

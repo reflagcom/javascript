@@ -469,9 +469,12 @@ export default {
     // initialize the client and wait for it to complete
     // if the client was initialized on a previous invocation, this is a no-op.
     await reflag.initialize();
+    // get the user and company from the request in a real app
+    const userId = "user-1";
+    const companyId = "company-1";
     const flags = reflag.getFlags({
-      user: { id: "userId" },
-      company: { id: "companyId" },
+      user: { id: userId },
+      company: { id: companyId },
     });
 
     // ensure all events are flushed and any requests to refresh the flag cache

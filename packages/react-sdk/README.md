@@ -768,11 +768,13 @@ import { useTrack } from "@reflag/react-sdk";
 
 function StartHuddle() {
   const track = useTrack();
-  <div>
-    <button onClick={() => track("Huddle Started", { huddleType: "voice" })}>
-      Start voice huddle!
-    </button>
-  </div>;
+  return (
+    <div>
+      <button onClick={() => track("Huddle Started", { huddleType: "voice" })}>
+        Start voice huddle!
+      </button>
+    </div>
+  );
 }
 ```
 

@@ -49,15 +49,17 @@ Add the `ReflagProvider` context provider to your application:
 import { ReflagProvider } from "@reflag/vue-sdk";
 </script>
 
-<ReflagProvider
-  :publishable-key="publishableKey"
-  :context="{
-    user: { id: 'user_123', name: 'John Doe', email: 'john@acme.com' },
-    company: { id: 'acme_inc', plan: 'pro' },
-  }"
->
-  <!-- your app -->
-</ReflagProvider>
+<template>
+  <ReflagProvider
+    :publishable-key="publishableKey"
+    :context="{
+      user: { id: 'user_123', name: 'John Doe', email: 'john@acme.com' },
+      company: { id: 'acme_inc', plan: 'pro' },
+    }"
+  >
+    <!-- your app -->
+  </ReflagProvider>
+</template>
 ```
 
 If using Nuxt, wrap `<ReflagProvider>` in `<ClientOnly>`. `<ReflagProvider>` only renders client-side currently.
@@ -236,10 +238,13 @@ The `<ReflagBootstrappedProvider>` component is a specialized version of `Reflag
 
 ```vue
 <script setup lang="ts">
-import { ReflagBootstrappedProvider } from "@reflag/vue-sdk";
+import {
+  type BootstrappedFlags,
+  ReflagBootstrappedProvider,
+} from "@reflag/vue-sdk";
 
 // Pre-fetched flags (typically from `getFlagsForBootstrap()` in your server/SSR layer)
-const bootstrappedFlags = {
+const bootstrappedFlags: BootstrappedFlags = {
   protocolVersion: 2,
   context: {
     user: { id: "user123", name: "John Doe", email: "john@acme.com" },
@@ -682,8 +687,12 @@ You can also provide a specific client instance if needed:
 ```vue
 <script setup lang="ts">
 import { ReflagClient } from "@reflag/browser-sdk";
+import { useOnEvent } from "@reflag/vue-sdk";
 
-const myReflagClient = new ReflagClient();
+const myReflagClient = new ReflagClient({
+  publishableKey: "your-publishable-key",
+});
+void myReflagClient.initialize();
 
 useOnEvent(
   "flagsUpdated",
