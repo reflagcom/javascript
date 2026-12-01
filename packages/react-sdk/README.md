@@ -800,11 +800,6 @@ function FeedbackButton() {
             type: "POPOVER",
             anchor: e.currentTarget as HTMLElement,
           },
-          // Optional custom styling
-          style: {
-            theme: "light",
-            primaryColor: "#007AFF",
-          },
         })
       }
     >

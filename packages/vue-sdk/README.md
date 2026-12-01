@@ -47,6 +47,8 @@ Add the `ReflagProvider` context provider to your application:
 ```vue
 <script setup lang="ts">
 import { ReflagProvider } from "@reflag/vue-sdk";
+
+const publishableKey = "your-publishable-key";
 </script>
 
 <template>
@@ -527,11 +529,6 @@ const requestFeedback = useRequestFeedback();
           position: {
             type: 'POPOVER',
             anchor: e.currentTarget as HTMLElement,
-          },
-          // Optional custom styling
-          style: {
-            theme: 'light',
-            primaryColor: '#007AFF',
           },
         })
     "

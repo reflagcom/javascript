@@ -454,7 +454,7 @@ const bootstrappedState = boundClient.getFlagsForBootstrap();
 
 ## Edge-runtimes like Cloudflare Workers
 
-To use the Reflag NodeSDK with Cloudflare workers, set the `node_compat` flag [in your wrangler file](https://developers.cloudflare.com/workers/runtime-apis/nodejs/#get-started).
+To use the Reflag NodeSDK with Cloudflare workers, set the `nodejs_compat` compatibility flag [in your wrangler file](https://developers.cloudflare.com/workers/runtime-apis/nodejs/#get-started).
 
 Instead of using `ReflagClient`, use `EdgeClient` and make sure you call `ctx.waitUntil(reflag.flush());` before returning from your worker function.
 
@@ -1109,9 +1109,11 @@ not to send any PII to Reflag, you can hash the sensitive data before sending
 it to Reflag:
 
 ```typescript
-import { sha256 } from 'crypto-hash';
+import { sha256 } from "crypto-hash";
 
-client.updateUser({ userId: await sha256("john_doe"), ... });
+await client.updateUser(await sha256("john_doe"), {
+  attributes: { plan: "pro" },
+});
 ```
 
 ## Migrating from Bucket SDK

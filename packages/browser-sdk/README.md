@@ -161,13 +161,13 @@ const reflagClient = new ReflagClient({
   user: {
     id: "user_123",
     name: "John Doe",
-    email: "john@acme.com"
-    avatar: "https://example.com/images/udsy6363"
+    email: "john@acme.com",
+    avatar: "https://example.com/images/udsy6363",
   },
   company: {
     id: "company_123",
     name: "Acme, Inc",
-    avatar: "https://example.com/images/31232ds"
+    avatar: "https://example.com/images/31232ds",
   },
 });
 ```
