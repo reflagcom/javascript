@@ -26,7 +26,6 @@ describe("ReflagBrowserSDKProvider", () => {
     getFlagResults: vi.fn(),
     getFlag: vi.fn(),
     setContext: vi.fn().mockResolvedValue(undefined),
-    getContext: vi.fn().mockReturnValue({ user: { id: "user-1" } }),
     initialize: vi.fn().mockResolvedValue({}),
     track: vi.fn(),
     stop: vi.fn(),
@@ -98,27 +97,6 @@ describe("ReflagBrowserSDKProvider", () => {
       );
     });
 
-    it("onContextChange drops bootstrapped data when the first user ID arrives", async () => {
-      const bootstrappedState = {
-        protocolVersion: 2 as const,
-        context: {},
-        flags: {},
-      };
-      const p = new ReflagBrowserSDKProvider({
-        publishableKey,
-        bootstrappedState,
-      });
-      await p.initialize();
-      reflagClientMock.getContext.mockReturnValueOnce({});
-      vi.clearAllMocks();
-
-      await p.onContextChange({}, { targetingKey: "user-2" });
-      expect(mockReflagClient).toHaveBeenCalledWith({
-        publishableKey,
-        ...defaultContextTranslator({ targetingKey: "user-2" }),
-      });
-    });
-
     it("onContextChange keeps context from the provider options", async () => {
       const p = new ReflagBrowserSDKProvider({
         publishableKey,
@@ -132,21 +110,6 @@ describe("ReflagBrowserSDKProvider", () => {
         other: { environment: "production" },
         ...defaultContextTranslator({ targetingKey: "user-2" }),
       });
-    });
-
-    it("onContextChange starts a new client when the first user ID arrives", async () => {
-      await provider.initialize();
-      reflagClientMock.getContext.mockReturnValueOnce({});
-      vi.clearAllMocks();
-
-      await provider.onContextChange({}, { targetingKey: "user-2" });
-      expect(reflagClientMock.stop).toHaveBeenCalledTimes(1);
-      expect(mockReflagClient).toHaveBeenCalledWith({
-        publishableKey,
-        ...defaultContextTranslator({ targetingKey: "user-2" }),
-      });
-      expect(reflagClientMock.setContext).not.toHaveBeenCalled();
-      expect(provider.status).toBe("READY");
     });
   });
 

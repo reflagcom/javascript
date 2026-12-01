@@ -22,10 +22,6 @@ function jsonType(value: JsonValue): string {
 }
 
 // A `null` default accepts any JSON value, as in the Reflag SDKs.
-function hasId(id: unknown) {
-  return id !== undefined && id !== null && id !== "";
-}
-
 function isTypeMismatch(value: JsonValue, defaultValue: JsonValue) {
   return defaultValue !== null && jsonType(value) !== jsonType(defaultValue);
 }
@@ -90,15 +86,8 @@ export class ReflagBrowserSDKProvider implements Provider {
   }
 
   async initialize(context?: EvaluationContext): Promise<void> {
-    await this.startClient(this._clientOptions, context);
-  }
-
-  private async startClient(
-    options: InitOptions,
-    context?: EvaluationContext,
-  ): Promise<void> {
     const client = new ReflagClient({
-      ...options,
+      ...this._clientOptions,
       ...this._contextTranslator(context),
     });
 
@@ -132,23 +121,11 @@ export class ReflagBrowserSDKProvider implements Provider {
       otherContext,
       ...this._contextTranslator(newContext),
     };
-    const client = this._client;
-    if (!client) {
+    if (!this._client) {
       await this.initialize(newContext);
       return;
     }
-    // The Browser SDK sets up automatic feedback only when the client starts
-    // with a user, so start a new client when the first user ID arrives.
-    if (!hasId(client.getContext().user?.id) && hasId(context.user?.id)) {
-      this._client = undefined;
-      await client.stop();
-      // Bootstrapped data belongs to the anonymous context, and the SDK would
-      // prefer its context and skip fetching, so start without it.
-      const { bootstrappedState: _bootstrap, ...options } = this._clientOptions;
-      await this.startClient(options, newContext);
-      return;
-    }
-    await client.setContext(context);
+    await this._client.setContext(context);
   }
 
   private resolveFlag<T extends JsonValue>(
