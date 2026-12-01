@@ -1,5 +1,12 @@
 # @reflag/rest-api-sdk
 
+## 0.0.7
+
+### Patch Changes
+
+- Updated dependencies [87fd6ea]
+  - @reflag/management-sdk@0.2.0
+
 ## 0.0.6
 
 ### Patch Changes
