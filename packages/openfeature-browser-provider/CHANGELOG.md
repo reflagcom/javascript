@@ -1,5 +1,20 @@
 # @reflag/openfeature-browser-provider
 
+## 2.0.0
+
+### Major Changes
+
+- 347d4d5: Use Reflag SDK v2. Boolean flags resolve with `getBooleanValue()`, and multivariate flags resolve with the method that matches their value's type: `getStringValue()`, `getNumberValue()` or `getObjectValue()`. String and object reads no longer return a Boolean flag's Remote config key or payload; move Remote config to a multivariate flag first. Number reads now work. A read returns your default with `TYPE_MISMATCH` when the value has a different JSON type, and with `DEFAULT` when the flag has no value. The Browser provider reports the selected variant's key as `variant`, and updates the client's context on context changes instead of creating a new client.
+
+### Patch Changes
+
+- c4b6b44: Start automatic feedback surveys when a user ID is first set after the client was created without one, for example with `setContext()` or `updateUser()` after sign-in. Previously, surveys only worked if the client was created with a user. The OpenFeature Browser provider now updates its client's context instead of starting a new client when the first user ID arrives.
+- Updated dependencies [c4b6b44]
+- Updated dependencies [1716cae]
+- Updated dependencies [56bedb7]
+- Updated dependencies [7e5d5a8]
+  - @reflag/browser-sdk@2.0.0
+
 ## 1.3.17
 
 ### Patch Changes

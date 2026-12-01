@@ -1,5 +1,18 @@
 # @reflag/cli
 
+## 2.0.0
+
+### Major Changes
+
+- 0fe8795: Generate flag types for SDK v2. Boolean flags are typed as `boolean`, and multivariate flags are typed from their values in the production environment. Add type generation for Vue, and update the coding-agent rules for the v2 SDKs. CLI 2.0 works with SDK v2 only; keep using CLI 1.x for apps on SDK v1.
+
+### Patch Changes
+
+- e438bad: Fix app discovery for users who belong to multiple organizations. `reflag apps list` shows each app's organization, `reflag init` lets you choose an organization, and existing configs resolve their `appId` without requiring an `orgId`. Use `orgId` or `--org-id` to restrict the CLI to one organization. API keys remain scoped to their app.
+- 347d4d5: The coding-agent rules no longer say the OpenFeature providers use SDK v1.
+- efc1695: Rewrite the coding-agent rules from `reflag rules` in plain language, cover React Native, and note that `fallbackFlags` is replaced by read defaults.
+- 1adfced: Update Express and Zod to patched versions. Preserve CLI schema parsing behavior when migrating to Zod 4.
+
 ## 2.0.0-next.1
 
 ### Major Changes
