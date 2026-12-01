@@ -201,7 +201,7 @@ The `<ReflagProvider>` initializes the Reflag SDK, fetches flags and starts list
 - `timeoutMs`: Timeout in milliseconds when fetching flags from the server,
 - `staleWhileRevalidate`: If set to `true`, stale flags will be returned while refetching flags in the background,
 - `expireTimeMs`: If set, flags will be cached between page loads for this duration (in milliseconds),
-- `staleTimeMs`: Maximum time (in milliseconds) that stale flags will be returned if `staleWhileRevalidate` is true and new flags cannot be fetched.
+- `staleTimeMs`: How long (in milliseconds) cached flags stay fresh. Until then, the cached flags are used without fetching. After that, they're refetched, or returned while refetching in the background if `staleWhileRevalidate` is true. Defaults to `0`.
 
 - `enableTracking`: Set to `false` to stop sending tracking events and user/company updates to Reflag. Useful when you're impersonating a user (defaults to `true`),
 - `apiBaseUrl`: Optional base URL for the Reflag API. This also controls the SSE origin used for live flag updates and automated feedback,
@@ -320,7 +320,7 @@ const bootstrappedFlags = client.getFlagsForBootstrap(context);
 - `flags`: The pre-fetched bootstrapped state object containing `protocolVersion`, `context`, evaluated `flags`, and an optional `flagStateVersion`
 - All other props available in `ReflagProvider` are supported except `context`, `user`, `company`, and `otherContext` (which are extracted from `flags.context`)
 
-If the `flags` prop is not provided or is undefined, the provider will not initialize the client and will render in a non-loading state.
+The `flags` prop is required. If you load the bootstrap data asynchronously, mount `ReflagBootstrappedProvider` only once the data is available; otherwise the client initializes without it and fetches flags itself.
 
 > [!NOTE]
 > After bootstrapping, any live flag updates are fetched directly by the browser SDK from Reflag using the browser-visible context. If your bootstrapped snapshot depends on server-only or secret context that is not available in the browser, later live refreshes may differ. In that case, keep `enableLiveFlagUpdates` disabled.

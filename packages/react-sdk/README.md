@@ -349,7 +349,8 @@ export const getServerSideProps: GetServerSideProps = async (context) => {
     other: { page: "homepage" }
   });
 
-  return { props: { bootstrapData } };
+  // Next.js props must be JSON-safe, so drop properties that are `undefined`
+  return { props: { bootstrapData: JSON.parse(JSON.stringify(bootstrapData)) } };
 };
 
 export default function HomePage({ bootstrapData }: PageProps) {
@@ -554,7 +555,7 @@ The `<ReflagProvider>` initializes the Reflag SDK, fetches flags and starts list
 - `timeoutMs`: Timeout in milliseconds when fetching flags from the server.
 - `staleWhileRevalidate`: If set to `true`, stale flags will be returned while refetching flags in the background.
 - `expireTimeMs`: If set, flags will be cached between page loads for this duration (in milliseconds).
-- `staleTimeMs`: Maximum time (in milliseconds) that stale flags will be returned if `staleWhileRevalidate` is true and new flags cannot be fetched.
+- `staleTimeMs`: How long (in milliseconds) cached flags stay fresh. Until then, the cached flags are used without fetching. After that, they're refetched, or returned while refetching in the background if `staleWhileRevalidate` is true. Defaults to `0`.
 - `offline`: Provide this option when testing or in local development environments to avoid contacting Reflag servers.
 - `loadingComponent` lets you specify an React component to be rendered instead of the children while the Reflag provider is initializing. If you want more control over loading screens, `useIsLoading()` returns `isLoading` which you can use to customize the loading experience.
 - `suspense`: Set to `true` to make `useOptInFlags()` suspend while required opt-in metadata is loading. Flag reads with `useFlag()` never suspend; use `useFlagSuspense()` to suspend them. Wrap components that suspend in React `<Suspense>` boundaries and omit `loadingComponent` if you want Suspense fallbacks to control loading UI.
