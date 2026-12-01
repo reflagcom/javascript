@@ -42,3 +42,6 @@ junit.xml
 
 .next
 reflag.config.json
+
+# Generator input prepared from openapi.json by scripts/prepare-spec.mjs
+packages/management-sdk/.openapi.generated.json

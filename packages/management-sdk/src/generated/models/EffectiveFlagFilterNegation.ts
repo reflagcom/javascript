@@ -23,14 +23,14 @@ import {
 
 /**
  * 
- * @interface EffectiveFlagFilterAnyOf4
+ * @interface EffectiveFlagFilterNegation
  */
-export interface EffectiveFlagFilterAnyOf4 {
+export interface EffectiveFlagFilterNegation {
     /**
      * 
      * @type {string}
      */
-    type: EffectiveFlagFilterAnyOf4TypeEnum;
+    type: EffectiveFlagFilterNegationTypeEnum;
     /**
      * 
      * @type {EffectiveFlagFilter}
@@ -41,26 +41,26 @@ export interface EffectiveFlagFilterAnyOf4 {
 
 /**
  */
-export const EffectiveFlagFilterAnyOf4TypeEnum = {
+export const EffectiveFlagFilterNegationTypeEnum = {
     Negation: 'negation'
 } as const;
-export type EffectiveFlagFilterAnyOf4TypeEnum = typeof EffectiveFlagFilterAnyOf4TypeEnum[keyof typeof EffectiveFlagFilterAnyOf4TypeEnum];
+export type EffectiveFlagFilterNegationTypeEnum = typeof EffectiveFlagFilterNegationTypeEnum[keyof typeof EffectiveFlagFilterNegationTypeEnum];
 
 
 /**
- * Check if a given object implements the EffectiveFlagFilterAnyOf4 interface.
+ * Check if a given object implements the EffectiveFlagFilterNegation interface.
  */
-export function instanceOfEffectiveFlagFilterAnyOf4(value: object): value is EffectiveFlagFilterAnyOf4 {
+export function instanceOfEffectiveFlagFilterNegation(value: object): value is EffectiveFlagFilterNegation {
     if (!('type' in value) || value['type'] === undefined) return false;
     if (!('filter' in value) || value['filter'] === undefined) return false;
     return true;
 }
 
-export function EffectiveFlagFilterAnyOf4FromJSON(json: any): EffectiveFlagFilterAnyOf4 {
-    return EffectiveFlagFilterAnyOf4FromJSONTyped(json, false);
+export function EffectiveFlagFilterNegationFromJSON(json: any): EffectiveFlagFilterNegation {
+    return EffectiveFlagFilterNegationFromJSONTyped(json, false);
 }
 
-export function EffectiveFlagFilterAnyOf4FromJSONTyped(json: any, ignoreDiscriminator: boolean): EffectiveFlagFilterAnyOf4 {
+export function EffectiveFlagFilterNegationFromJSONTyped(json: any, ignoreDiscriminator: boolean): EffectiveFlagFilterNegation {
     if (json == null) {
         return json;
     }
@@ -71,11 +71,11 @@ export function EffectiveFlagFilterAnyOf4FromJSONTyped(json: any, ignoreDiscrimi
     };
 }
 
-export function EffectiveFlagFilterAnyOf4ToJSON(json: any): EffectiveFlagFilterAnyOf4 {
-    return EffectiveFlagFilterAnyOf4ToJSONTyped(json, false);
+export function EffectiveFlagFilterNegationToJSON(json: any): EffectiveFlagFilterNegation {
+    return EffectiveFlagFilterNegationToJSONTyped(json, false);
 }
 
-export function EffectiveFlagFilterAnyOf4ToJSONTyped(value?: EffectiveFlagFilterAnyOf4 | null, ignoreDiscriminator: boolean = false): any {
+export function EffectiveFlagFilterNegationToJSONTyped(value?: EffectiveFlagFilterNegation | null, ignoreDiscriminator: boolean = false): any {
     if (value == null) {
         return value;
     }

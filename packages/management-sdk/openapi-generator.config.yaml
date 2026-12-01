@@ -1,5 +1,5 @@
 generatorName: typescript-fetch
-inputSpec: ./openapi.json
+inputSpec: ./.openapi.generated.json
 outputDir: src/generated
 templateDir: ./openapi-templates
 additionalProperties:

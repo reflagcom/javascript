@@ -15,14 +15,14 @@
 import { mapValues } from '../runtime';
 /**
  * 
- * @interface EffectiveFlagFilterAnyOf1
+ * @interface EffectiveFlagFilterRolloutPercentage
  */
-export interface EffectiveFlagFilterAnyOf1 {
+export interface EffectiveFlagFilterRolloutPercentage {
     /**
      * 
      * @type {string}
      */
-    type: EffectiveFlagFilterAnyOf1TypeEnum;
+    type: EffectiveFlagFilterRolloutPercentageTypeEnum;
     /**
      * 
      * @type {string}
@@ -43,16 +43,16 @@ export interface EffectiveFlagFilterAnyOf1 {
 
 /**
  */
-export const EffectiveFlagFilterAnyOf1TypeEnum = {
+export const EffectiveFlagFilterRolloutPercentageTypeEnum = {
     RolloutPercentage: 'rolloutPercentage'
 } as const;
-export type EffectiveFlagFilterAnyOf1TypeEnum = typeof EffectiveFlagFilterAnyOf1TypeEnum[keyof typeof EffectiveFlagFilterAnyOf1TypeEnum];
+export type EffectiveFlagFilterRolloutPercentageTypeEnum = typeof EffectiveFlagFilterRolloutPercentageTypeEnum[keyof typeof EffectiveFlagFilterRolloutPercentageTypeEnum];
 
 
 /**
- * Check if a given object implements the EffectiveFlagFilterAnyOf1 interface.
+ * Check if a given object implements the EffectiveFlagFilterRolloutPercentage interface.
  */
-export function instanceOfEffectiveFlagFilterAnyOf1(value: object): value is EffectiveFlagFilterAnyOf1 {
+export function instanceOfEffectiveFlagFilterRolloutPercentage(value: object): value is EffectiveFlagFilterRolloutPercentage {
     if (!('type' in value) || value['type'] === undefined) return false;
     if (!('key' in value) || value['key'] === undefined) return false;
     if (!('partialRolloutAttribute' in value) || value['partialRolloutAttribute'] === undefined) return false;
@@ -60,11 +60,11 @@ export function instanceOfEffectiveFlagFilterAnyOf1(value: object): value is Eff
     return true;
 }
 
-export function EffectiveFlagFilterAnyOf1FromJSON(json: any): EffectiveFlagFilterAnyOf1 {
-    return EffectiveFlagFilterAnyOf1FromJSONTyped(json, false);
+export function EffectiveFlagFilterRolloutPercentageFromJSON(json: any): EffectiveFlagFilterRolloutPercentage {
+    return EffectiveFlagFilterRolloutPercentageFromJSONTyped(json, false);
 }
 
-export function EffectiveFlagFilterAnyOf1FromJSONTyped(json: any, ignoreDiscriminator: boolean): EffectiveFlagFilterAnyOf1 {
+export function EffectiveFlagFilterRolloutPercentageFromJSONTyped(json: any, ignoreDiscriminator: boolean): EffectiveFlagFilterRolloutPercentage {
     if (json == null) {
         return json;
     }
@@ -77,11 +77,11 @@ export function EffectiveFlagFilterAnyOf1FromJSONTyped(json: any, ignoreDiscrimi
     };
 }
 
-export function EffectiveFlagFilterAnyOf1ToJSON(json: any): EffectiveFlagFilterAnyOf1 {
-    return EffectiveFlagFilterAnyOf1ToJSONTyped(json, false);
+export function EffectiveFlagFilterRolloutPercentageToJSON(json: any): EffectiveFlagFilterRolloutPercentage {
+    return EffectiveFlagFilterRolloutPercentageToJSONTyped(json, false);
 }
 
-export function EffectiveFlagFilterAnyOf1ToJSONTyped(value?: EffectiveFlagFilterAnyOf1 | null, ignoreDiscriminator: boolean = false): any {
+export function EffectiveFlagFilterRolloutPercentageToJSONTyped(value?: EffectiveFlagFilterRolloutPercentage | null, ignoreDiscriminator: boolean = false): any {
     if (value == null) {
         return value;
     }

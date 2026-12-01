@@ -12,136 +12,47 @@
  * Do not edit the class manually.
  */
 
-import { mapValues } from '../runtime';
-import type { EffectiveFlagFilterAnyOf3 } from './EffectiveFlagFilterAnyOf3';
+import type { EffectiveFlagFilterConstant } from './EffectiveFlagFilterConstant';
 import {
-    EffectiveFlagFilterAnyOf3FromJSON,
-    EffectiveFlagFilterAnyOf3FromJSONTyped,
-    EffectiveFlagFilterAnyOf3ToJSON,
-    EffectiveFlagFilterAnyOf3ToJSONTyped,
-} from './EffectiveFlagFilterAnyOf3';
-import type { EffectiveFlagFilterAnyOf2 } from './EffectiveFlagFilterAnyOf2';
+    instanceOfEffectiveFlagFilterConstant,
+    EffectiveFlagFilterConstantFromJSON,
+    EffectiveFlagFilterConstantFromJSONTyped,
+    EffectiveFlagFilterConstantToJSON,
+} from './EffectiveFlagFilterConstant';
+import type { EffectiveFlagFilterContext } from './EffectiveFlagFilterContext';
 import {
-    EffectiveFlagFilterAnyOf2FromJSON,
-    EffectiveFlagFilterAnyOf2FromJSONTyped,
-    EffectiveFlagFilterAnyOf2ToJSON,
-    EffectiveFlagFilterAnyOf2ToJSONTyped,
-} from './EffectiveFlagFilterAnyOf2';
-import type { EffectiveFlagFilterAnyOf1 } from './EffectiveFlagFilterAnyOf1';
+    instanceOfEffectiveFlagFilterContext,
+    EffectiveFlagFilterContextFromJSON,
+    EffectiveFlagFilterContextFromJSONTyped,
+    EffectiveFlagFilterContextToJSON,
+} from './EffectiveFlagFilterContext';
+import type { EffectiveFlagFilterGroup } from './EffectiveFlagFilterGroup';
 import {
-    EffectiveFlagFilterAnyOf1FromJSON,
-    EffectiveFlagFilterAnyOf1FromJSONTyped,
-    EffectiveFlagFilterAnyOf1ToJSON,
-    EffectiveFlagFilterAnyOf1ToJSONTyped,
-} from './EffectiveFlagFilterAnyOf1';
-import type { EffectiveFlagFilterAnyOf } from './EffectiveFlagFilterAnyOf';
+    instanceOfEffectiveFlagFilterGroup,
+    EffectiveFlagFilterGroupFromJSON,
+    EffectiveFlagFilterGroupFromJSONTyped,
+    EffectiveFlagFilterGroupToJSON,
+} from './EffectiveFlagFilterGroup';
+import type { EffectiveFlagFilterNegation } from './EffectiveFlagFilterNegation';
 import {
-    EffectiveFlagFilterAnyOfFromJSON,
-    EffectiveFlagFilterAnyOfFromJSONTyped,
-    EffectiveFlagFilterAnyOfToJSON,
-    EffectiveFlagFilterAnyOfToJSONTyped,
-} from './EffectiveFlagFilterAnyOf';
-import type { EffectiveFlagFilterAnyOf4 } from './EffectiveFlagFilterAnyOf4';
+    instanceOfEffectiveFlagFilterNegation,
+    EffectiveFlagFilterNegationFromJSON,
+    EffectiveFlagFilterNegationFromJSONTyped,
+    EffectiveFlagFilterNegationToJSON,
+} from './EffectiveFlagFilterNegation';
+import type { EffectiveFlagFilterRolloutPercentage } from './EffectiveFlagFilterRolloutPercentage';
 import {
-    EffectiveFlagFilterAnyOf4FromJSON,
-    EffectiveFlagFilterAnyOf4FromJSONTyped,
-    EffectiveFlagFilterAnyOf4ToJSON,
-    EffectiveFlagFilterAnyOf4ToJSONTyped,
-} from './EffectiveFlagFilterAnyOf4';
+    instanceOfEffectiveFlagFilterRolloutPercentage,
+    EffectiveFlagFilterRolloutPercentageFromJSON,
+    EffectiveFlagFilterRolloutPercentageFromJSONTyped,
+    EffectiveFlagFilterRolloutPercentageToJSON,
+} from './EffectiveFlagFilterRolloutPercentage';
 
 /**
+ * @type EffectiveFlagFilter
  * A compiled runtime filter with segment and flag references resolved
- * @interface EffectiveFlagFilter
  */
-export interface EffectiveFlagFilter {
-    /**
-     * 
-     * @type {string}
-     */
-    type: EffectiveFlagFilterTypeEnum;
-    /**
-     * 
-     * @type {string}
-     */
-    field: string;
-    /**
-     * 
-     * @type {string}
-     */
-    operator: EffectiveFlagFilterOperatorEnum;
-    /**
-     * 
-     * @type {Array<string>}
-     */
-    values?: Array<string>;
-    /**
-     * 
-     * @type {string}
-     */
-    key: string;
-    /**
-     * 
-     * @type {string}
-     */
-    partialRolloutAttribute: string;
-    /**
-     * 
-     * @type {number}
-     */
-    partialRolloutThreshold: number;
-    /**
-     * 
-     * @type {boolean}
-     */
-    value: boolean;
-    /**
-     * 
-     * @type {Array<EffectiveFlagFilter>}
-     */
-    filters: Array<EffectiveFlagFilter>;
-    /**
-     * 
-     * @type {EffectiveFlagFilter}
-     */
-    filter: EffectiveFlagFilter;
-}
-
-
-/**
- */
-export const EffectiveFlagFilterTypeEnum = {
-    Context: 'context',
-    RolloutPercentage: 'rolloutPercentage',
-    Constant: 'constant',
-    Group: 'group',
-    Negation: 'negation'
-} as const;
-export type EffectiveFlagFilterTypeEnum = typeof EffectiveFlagFilterTypeEnum[keyof typeof EffectiveFlagFilterTypeEnum];
-
-/**
- */
-export const EffectiveFlagFilterOperatorEnum = {
-    And: 'and',
-    Or: 'or'
-} as const;
-export type EffectiveFlagFilterOperatorEnum = typeof EffectiveFlagFilterOperatorEnum[keyof typeof EffectiveFlagFilterOperatorEnum];
-
-
-/**
- * Check if a given object implements the EffectiveFlagFilter interface.
- */
-export function instanceOfEffectiveFlagFilter(value: object): value is EffectiveFlagFilter {
-    if (!('type' in value) || value['type'] === undefined) return false;
-    if (!('field' in value) || value['field'] === undefined) return false;
-    if (!('operator' in value) || value['operator'] === undefined) return false;
-    if (!('key' in value) || value['key'] === undefined) return false;
-    if (!('partialRolloutAttribute' in value) || value['partialRolloutAttribute'] === undefined) return false;
-    if (!('partialRolloutThreshold' in value) || value['partialRolloutThreshold'] === undefined) return false;
-    if (!('value' in value) || value['value'] === undefined) return false;
-    if (!('filters' in value) || value['filters'] === undefined) return false;
-    if (!('filter' in value) || value['filter'] === undefined) return false;
-    return true;
-}
+export type EffectiveFlagFilter = { type: 'constant' } & EffectiveFlagFilterConstant | { type: 'context' } & EffectiveFlagFilterContext | { type: 'group' } & EffectiveFlagFilterGroup | { type: 'negation' } & EffectiveFlagFilterNegation | { type: 'rolloutPercentage' } & EffectiveFlagFilterRolloutPercentage;
 
 export function EffectiveFlagFilterFromJSON(json: any): EffectiveFlagFilter {
     return EffectiveFlagFilterFromJSONTyped(json, false);
@@ -151,22 +62,23 @@ export function EffectiveFlagFilterFromJSONTyped(json: any, ignoreDiscriminator:
     if (json == null) {
         return json;
     }
-    return {
-        
-        'type': json['type'],
-        'field': json['field'],
-        'operator': json['operator'],
-        'values': json['values'] == null ? undefined : json['values'],
-        'key': json['key'],
-        'partialRolloutAttribute': json['partialRolloutAttribute'],
-        'partialRolloutThreshold': json['partialRolloutThreshold'],
-        'value': json['value'],
-        'filters': ((json['filters'] as Array<any>).map(EffectiveFlagFilterFromJSON)),
-        'filter': EffectiveFlagFilterFromJSON(json['filter']),
-    };
+    switch (json['type']) {
+        case 'constant':
+            return Object.assign({}, EffectiveFlagFilterConstantFromJSONTyped(json, true), { type: 'constant' } as const);
+        case 'context':
+            return Object.assign({}, EffectiveFlagFilterContextFromJSONTyped(json, true), { type: 'context' } as const);
+        case 'group':
+            return Object.assign({}, EffectiveFlagFilterGroupFromJSONTyped(json, true), { type: 'group' } as const);
+        case 'negation':
+            return Object.assign({}, EffectiveFlagFilterNegationFromJSONTyped(json, true), { type: 'negation' } as const);
+        case 'rolloutPercentage':
+            return Object.assign({}, EffectiveFlagFilterRolloutPercentageFromJSONTyped(json, true), { type: 'rolloutPercentage' } as const);
+        default:
+            return json;
+    }
 }
 
-export function EffectiveFlagFilterToJSON(json: any): EffectiveFlagFilter {
+export function EffectiveFlagFilterToJSON(json: any): any {
     return EffectiveFlagFilterToJSONTyped(json, false);
 }
 
@@ -174,19 +86,19 @@ export function EffectiveFlagFilterToJSONTyped(value?: EffectiveFlagFilter | nul
     if (value == null) {
         return value;
     }
-
-    return {
-        
-        'type': value['type'],
-        'field': value['field'],
-        'operator': value['operator'],
-        'values': value['values'],
-        'key': value['key'],
-        'partialRolloutAttribute': value['partialRolloutAttribute'],
-        'partialRolloutThreshold': value['partialRolloutThreshold'],
-        'value': value['value'],
-        'filters': ((value['filters'] as Array<any>).map(EffectiveFlagFilterToJSON)),
-        'filter': EffectiveFlagFilterToJSON(value['filter']),
-    };
+    switch (value['type']) {
+        case 'constant':
+            return Object.assign({}, EffectiveFlagFilterConstantToJSON(value), { type: 'constant' } as const);
+        case 'context':
+            return Object.assign({}, EffectiveFlagFilterContextToJSON(value), { type: 'context' } as const);
+        case 'group':
+            return Object.assign({}, EffectiveFlagFilterGroupToJSON(value), { type: 'group' } as const);
+        case 'negation':
+            return Object.assign({}, EffectiveFlagFilterNegationToJSON(value), { type: 'negation' } as const);
+        case 'rolloutPercentage':
+            return Object.assign({}, EffectiveFlagFilterRolloutPercentageToJSON(value), { type: 'rolloutPercentage' } as const);
+        default:
+            return value;
+    }
 }
 

@@ -15,14 +15,14 @@
 import { mapValues } from '../runtime';
 /**
  * 
- * @interface EffectiveFlagFilterAnyOf
+ * @interface EffectiveFlagFilterContext
  */
-export interface EffectiveFlagFilterAnyOf {
+export interface EffectiveFlagFilterContext {
     /**
      * 
      * @type {string}
      */
-    type: EffectiveFlagFilterAnyOfTypeEnum;
+    type: EffectiveFlagFilterContextTypeEnum;
     /**
      * 
      * @type {string}
@@ -32,7 +32,7 @@ export interface EffectiveFlagFilterAnyOf {
      * 
      * @type {string}
      */
-    operator: EffectiveFlagFilterAnyOfOperatorEnum;
+    operator: EffectiveFlagFilterContextOperatorEnum;
     /**
      * 
      * @type {Array<string>}
@@ -43,14 +43,14 @@ export interface EffectiveFlagFilterAnyOf {
 
 /**
  */
-export const EffectiveFlagFilterAnyOfTypeEnum = {
+export const EffectiveFlagFilterContextTypeEnum = {
     Context: 'context'
 } as const;
-export type EffectiveFlagFilterAnyOfTypeEnum = typeof EffectiveFlagFilterAnyOfTypeEnum[keyof typeof EffectiveFlagFilterAnyOfTypeEnum];
+export type EffectiveFlagFilterContextTypeEnum = typeof EffectiveFlagFilterContextTypeEnum[keyof typeof EffectiveFlagFilterContextTypeEnum];
 
 /**
  */
-export const EffectiveFlagFilterAnyOfOperatorEnum = {
+export const EffectiveFlagFilterContextOperatorEnum = {
     Is: 'IS',
     IsNot: 'IS_NOT',
     AnyOf: 'ANY_OF',
@@ -68,24 +68,24 @@ export const EffectiveFlagFilterAnyOfOperatorEnum = {
     IsTrue: 'IS_TRUE',
     IsFalse: 'IS_FALSE'
 } as const;
-export type EffectiveFlagFilterAnyOfOperatorEnum = typeof EffectiveFlagFilterAnyOfOperatorEnum[keyof typeof EffectiveFlagFilterAnyOfOperatorEnum];
+export type EffectiveFlagFilterContextOperatorEnum = typeof EffectiveFlagFilterContextOperatorEnum[keyof typeof EffectiveFlagFilterContextOperatorEnum];
 
 
 /**
- * Check if a given object implements the EffectiveFlagFilterAnyOf interface.
+ * Check if a given object implements the EffectiveFlagFilterContext interface.
  */
-export function instanceOfEffectiveFlagFilterAnyOf(value: object): value is EffectiveFlagFilterAnyOf {
+export function instanceOfEffectiveFlagFilterContext(value: object): value is EffectiveFlagFilterContext {
     if (!('type' in value) || value['type'] === undefined) return false;
     if (!('field' in value) || value['field'] === undefined) return false;
     if (!('operator' in value) || value['operator'] === undefined) return false;
     return true;
 }
 
-export function EffectiveFlagFilterAnyOfFromJSON(json: any): EffectiveFlagFilterAnyOf {
-    return EffectiveFlagFilterAnyOfFromJSONTyped(json, false);
+export function EffectiveFlagFilterContextFromJSON(json: any): EffectiveFlagFilterContext {
+    return EffectiveFlagFilterContextFromJSONTyped(json, false);
 }
 
-export function EffectiveFlagFilterAnyOfFromJSONTyped(json: any, ignoreDiscriminator: boolean): EffectiveFlagFilterAnyOf {
+export function EffectiveFlagFilterContextFromJSONTyped(json: any, ignoreDiscriminator: boolean): EffectiveFlagFilterContext {
     if (json == null) {
         return json;
     }
@@ -98,11 +98,11 @@ export function EffectiveFlagFilterAnyOfFromJSONTyped(json: any, ignoreDiscrimin
     };
 }
 
-export function EffectiveFlagFilterAnyOfToJSON(json: any): EffectiveFlagFilterAnyOf {
-    return EffectiveFlagFilterAnyOfToJSONTyped(json, false);
+export function EffectiveFlagFilterContextToJSON(json: any): EffectiveFlagFilterContext {
+    return EffectiveFlagFilterContextToJSONTyped(json, false);
 }
 
-export function EffectiveFlagFilterAnyOfToJSONTyped(value?: EffectiveFlagFilterAnyOf | null, ignoreDiscriminator: boolean = false): any {
+export function EffectiveFlagFilterContextToJSONTyped(value?: EffectiveFlagFilterContext | null, ignoreDiscriminator: boolean = false): any {
     if (value == null) {
         return value;
     }

@@ -23,19 +23,19 @@ import {
 
 /**
  * 
- * @interface EffectiveFlagFilterAnyOf3
+ * @interface EffectiveFlagFilterGroup
  */
-export interface EffectiveFlagFilterAnyOf3 {
+export interface EffectiveFlagFilterGroup {
     /**
      * 
      * @type {string}
      */
-    type: EffectiveFlagFilterAnyOf3TypeEnum;
+    type: EffectiveFlagFilterGroupTypeEnum;
     /**
      * 
      * @type {string}
      */
-    operator: EffectiveFlagFilterAnyOf3OperatorEnum;
+    operator: EffectiveFlagFilterGroupOperatorEnum;
     /**
      * 
      * @type {Array<EffectiveFlagFilter>}
@@ -46,35 +46,35 @@ export interface EffectiveFlagFilterAnyOf3 {
 
 /**
  */
-export const EffectiveFlagFilterAnyOf3TypeEnum = {
+export const EffectiveFlagFilterGroupTypeEnum = {
     Group: 'group'
 } as const;
-export type EffectiveFlagFilterAnyOf3TypeEnum = typeof EffectiveFlagFilterAnyOf3TypeEnum[keyof typeof EffectiveFlagFilterAnyOf3TypeEnum];
+export type EffectiveFlagFilterGroupTypeEnum = typeof EffectiveFlagFilterGroupTypeEnum[keyof typeof EffectiveFlagFilterGroupTypeEnum];
 
 /**
  */
-export const EffectiveFlagFilterAnyOf3OperatorEnum = {
+export const EffectiveFlagFilterGroupOperatorEnum = {
     And: 'and',
     Or: 'or'
 } as const;
-export type EffectiveFlagFilterAnyOf3OperatorEnum = typeof EffectiveFlagFilterAnyOf3OperatorEnum[keyof typeof EffectiveFlagFilterAnyOf3OperatorEnum];
+export type EffectiveFlagFilterGroupOperatorEnum = typeof EffectiveFlagFilterGroupOperatorEnum[keyof typeof EffectiveFlagFilterGroupOperatorEnum];
 
 
 /**
- * Check if a given object implements the EffectiveFlagFilterAnyOf3 interface.
+ * Check if a given object implements the EffectiveFlagFilterGroup interface.
  */
-export function instanceOfEffectiveFlagFilterAnyOf3(value: object): value is EffectiveFlagFilterAnyOf3 {
+export function instanceOfEffectiveFlagFilterGroup(value: object): value is EffectiveFlagFilterGroup {
     if (!('type' in value) || value['type'] === undefined) return false;
     if (!('operator' in value) || value['operator'] === undefined) return false;
     if (!('filters' in value) || value['filters'] === undefined) return false;
     return true;
 }
 
-export function EffectiveFlagFilterAnyOf3FromJSON(json: any): EffectiveFlagFilterAnyOf3 {
-    return EffectiveFlagFilterAnyOf3FromJSONTyped(json, false);
+export function EffectiveFlagFilterGroupFromJSON(json: any): EffectiveFlagFilterGroup {
+    return EffectiveFlagFilterGroupFromJSONTyped(json, false);
 }
 
-export function EffectiveFlagFilterAnyOf3FromJSONTyped(json: any, ignoreDiscriminator: boolean): EffectiveFlagFilterAnyOf3 {
+export function EffectiveFlagFilterGroupFromJSONTyped(json: any, ignoreDiscriminator: boolean): EffectiveFlagFilterGroup {
     if (json == null) {
         return json;
     }
@@ -86,11 +86,11 @@ export function EffectiveFlagFilterAnyOf3FromJSONTyped(json: any, ignoreDiscrimi
     };
 }
 
-export function EffectiveFlagFilterAnyOf3ToJSON(json: any): EffectiveFlagFilterAnyOf3 {
-    return EffectiveFlagFilterAnyOf3ToJSONTyped(json, false);
+export function EffectiveFlagFilterGroupToJSON(json: any): EffectiveFlagFilterGroup {
+    return EffectiveFlagFilterGroupToJSONTyped(json, false);
 }
 
-export function EffectiveFlagFilterAnyOf3ToJSONTyped(value?: EffectiveFlagFilterAnyOf3 | null, ignoreDiscriminator: boolean = false): any {
+export function EffectiveFlagFilterGroupToJSONTyped(value?: EffectiveFlagFilterGroup | null, ignoreDiscriminator: boolean = false): any {
     if (value == null) {
         return value;
     }
