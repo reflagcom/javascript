@@ -290,14 +290,14 @@ import { ReflagClient as ReflagNodeClient } from "@reflag/node-sdk";
 const serverClient = new ReflagNodeClient({ secretKey: "your-secret-key" });
 await serverClient.initialize();
 
-const bootstrappedState = serverClient.getFlagsForBootstrap({
-  user: { id: "user123", name: "John Doe", email: "john@acme.com" },
-  company: { id: "company456", name: "Acme Inc", plan: "enterprise" },
-});
-
 // Pass the bootstrapped state to the client using your framework's preferred method.
+// Evaluate flags for each request, so pages get the current flags for the current user.
 // Escape `<` so flag values or attributes can't close the script tag.
 app.get("/", (req, res) => {
+  const bootstrappedState = serverClient.getFlagsForBootstrap({
+    user: { id: "user123", name: "John Doe", email: "john@acme.com" },
+    company: { id: "company456", name: "Acme Inc", plan: "enterprise" },
+  });
   const serialized = JSON.stringify(bootstrappedState).replace(/</g, "\\u003c");
   res.set("Content-Type", "text/html");
   res.send(
