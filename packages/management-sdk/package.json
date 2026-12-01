@@ -16,6 +16,7 @@
     "access": "public"
   },
   "scripts": {
+    "update-spec": "node ./scripts/update-spec.mjs",
     "generate": "rm -rf src/generated && npx @openapitools/openapi-generator-cli generate -c openapi-generator.config.yaml && node ./scripts/strip-openapi-doc-tags.mjs",
     "build": "yarn generate && tsc --project tsconfig.build.json",
     "test": "vitest run --passWithNoTests",
