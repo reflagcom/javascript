@@ -257,13 +257,15 @@ function useBootstrap() {
 
 // Usage in your app
 function App() {
-  const { user, flags } = useBootstrap();
+  const data = useBootstrap();
+
+  if (!data) return <Loading />;
 
   return (
-    <AuthProvider user={user}>
+    <AuthProvider user={data.user}>
       <ReflagBootstrappedProvider
         publishableKey="your-publishable-key"
-        flags={flags}
+        flags={data.flags}
       >
         <Router />
       </ReflagBootstrappedProvider>
@@ -289,9 +291,10 @@ app.get("/bootstrap", (req, res) => {
   const user = getUser(req); // Get user from your auth system
   const company = getCompany(req); // Get company from your auth system
 
+  // Include only attributes the browser may see
   const flags = reflagClient.getFlagsForBootstrap({
-    user: { id: "user123", name: "John Doe", email: "john@acme.com" },
-    company: { id: "company456", name: "Acme Inc", plan: "enterprise" },
+    user: { id: user.id, name: user.name, email: user.email },
+    company: { id: company.id, name: company.name, plan: company.plan },
     other: { source: "web" },
   });
 
@@ -327,18 +330,22 @@ interface PageProps {
   bootstrapData: BootstrappedFlags;
 }
 
+// Create one client per server process and reuse it across requests
+const serverClient = new ReflagNodeClient({
+  secretKey: process.env.REFLAG_SECRET_KEY
+});
+const serverClientReady = serverClient.initialize();
+
 export const getServerSideProps: GetServerSideProps = async (context) => {
-  const serverClient = new ReflagNodeClient({
-    secretKey: process.env.REFLAG_SECRET_KEY
-  });
-  await serverClient.initialize();
+  await serverClientReady;
 
   const user = await getUserFromSession(context.req);
   const company = await getCompanyFromUser(user);
 
+  // Include only attributes the browser may see
   const bootstrapData = serverClient.getFlagsForBootstrap({
-    user: { id: "user123", name: "John Doe", email: "john@acme.com" },
-    company: { id: "company456", name: "Acme Inc", plan: "enterprise" },
+    user: { id: user.id, name: user.name, email: user.email },
+    company: { id: company.id, name: company.name, plan: company.plan },
     other: { page: "homepage" }
   });
 
@@ -388,11 +395,14 @@ For Next.js applications using the App Router (Next.js 13+), you can pre-fetch f
 import { ReflagClient as ReflagNodeClient } from "@reflag/node-sdk";
 import { ClientProviders } from "./providers";
 
+// Create one client per server process and reuse it across requests
+const serverClient = new ReflagNodeClient({
+  secretKey: process.env.REFLAG_SECRET_KEY!
+});
+const serverClientReady = serverClient.initialize();
+
 async function getBootstrapData() {
-  const serverClient = new ReflagNodeClient({
-    secretKey: process.env.REFLAG_SECRET_KEY!
-  });
-  await serverClient.initialize();
+  await serverClientReady;
 
   // In a real app, you'd get user/company from your auth system
   const bootstrapData = serverClient.getFlagsForBootstrap({
@@ -809,12 +819,15 @@ See the [Feedback Documentation](https://github.com/reflagcom/javascript/blob/ma
 Returns a function that lets you send feedback to Reflag. This is useful if you've manually collected feedback through your own UI and want to send it to Reflag.
 
 ```tsx
+import type { FormEvent } from "react";
 import { useSendFeedback } from "@reflag/react-sdk";
 
 function CustomFeedbackForm() {
   const sendFeedback = useSendFeedback();
 
-  const handleSubmit = async (data: FormData) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
     await sendFeedback({
       flagKey: "reflag-flag-key",
       score: parseInt(data.get("score") as string),

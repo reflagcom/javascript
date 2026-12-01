@@ -548,7 +548,8 @@ import { useSendFeedback } from "@reflag/vue-sdk";
 
 const sendFeedback = useSendFeedback();
 
-const handleSubmit = async (data: FormData) => {
+const handleSubmit = async (event: Event) => {
+  const data = new FormData(event.currentTarget as HTMLFormElement);
   await sendFeedback({
     flagKey: "reflag-flag-key",
     score: parseInt(data.get("score") as string),
@@ -558,7 +559,7 @@ const handleSubmit = async (data: FormData) => {
 </script>
 
 <template>
-  <form @submit="handleSubmit">
+  <form @submit.prevent="handleSubmit">
     <!-- form content -->
   </form>
 </template>
