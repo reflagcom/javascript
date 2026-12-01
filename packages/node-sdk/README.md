@@ -300,13 +300,13 @@ await client.initialize();
 
 The file provider stores one snapshot file per environment in the configured
 `directory`, using the filename
-`flags-fallback-<secretKeyHash.slice(0, 16)>.json`.
+`flags-fallback-v2-<secretKeyHash.slice(0, 16)>.json`.
 
 ##### Redis provider
 
 The built-in Redis provider creates a Redis client automatically when omitted and uses `REDIS_URL` from the environment. It stores snapshots under the configured `keyPrefix` and appends the first 16 characters of the secret key hash to that prefix.
 
-Without a `keyPrefix` set, it will default to the key `reflag:flags-fallback:<secretKeyHash.slice(0, 16)>`. When you provide a custom `keyPrefix`, any trailing `:` is trimmed before the hash suffix is appended.
+Without a `keyPrefix` set, it will default to the key `reflag:flags-fallback:v2:<secretKeyHash.slice(0, 16)>`. When you provide a custom `keyPrefix`, any trailing `:` is trimmed before `:v2:` and the hash suffix are appended.
 
 ```typescript
 import { ReflagClient, fallbackProviders } from "@reflag/node-sdk";
@@ -321,9 +321,9 @@ await client.initialize();
 
 ##### S3 provider
 
-The built-in S3 provider works out of the box using the AWS SDK's default credential chain and region resolution. It stores the snapshot object under the configured `keyPrefix` and uses the filename `flags-fallback-<secretKeyHash.slice(0, 16)>.json`.
+The built-in S3 provider works out of the box using the AWS SDK's default credential chain and region resolution. It stores the snapshot object under the configured `keyPrefix` and uses the filename `flags-fallback-v2-<secretKeyHash.slice(0, 16)>.json`.
 
-Without a `keyPrefix` set, it will default to the object key `reflag/flags-fallback/flags-fallback-<secretKeyHash.slice(0, 16)>.json`. When you provide a custom `keyPrefix`, any trailing `/` is trimmed before the filename is appended.
+Without a `keyPrefix` set, it will default to the object key `reflag/flags-fallback/flags-fallback-v2-<secretKeyHash.slice(0, 16)>.json`. When you provide a custom `keyPrefix`, any trailing `/` is trimmed before the filename is appended.
 
 ```typescript
 import { ReflagClient, fallbackProviders } from "@reflag/node-sdk";
@@ -340,9 +340,9 @@ await client.initialize();
 
 ##### GCS provider
 
-The built-in GCS provider works out of the box using Google Cloud's default application credentials. It stores the snapshot object under the configured `keyPrefix` and uses the filename `flags-fallback-<secretKeyHash.slice(0, 16)>.json`.
+The built-in GCS provider works out of the box using Google Cloud's default application credentials. It stores the snapshot object under the configured `keyPrefix` and uses the filename `flags-fallback-v2-<secretKeyHash.slice(0, 16)>.json`.
 
-Without a `keyPrefix` set, it will default to the object key `reflag/flags-fallback/flags-fallback-<secretKeyHash.slice(0, 16)>.json`. When you provide a custom `keyPrefix`, any trailing `/` is trimmed before the filename is appended.
+Without a `keyPrefix` set, it will default to the object key `reflag/flags-fallback/flags-fallback-v2-<secretKeyHash.slice(0, 16)>.json`. When you provide a custom `keyPrefix`, any trailing `/` is trimmed before the filename is appended.
 
 ```typescript
 import { ReflagClient, fallbackProviders } from "@reflag/node-sdk";
@@ -356,6 +356,8 @@ const client = new ReflagClient({
 
 await client.initialize();
 ```
+
+The `v2` in these names keeps v2 snapshots apart from v1 snapshots, which use a different format. A v1 snapshot isn't read by the v2 SDK, so after upgrading, run once with a working Reflag connection to save a v2 snapshot.
 
 #### Testing fallback startup locally
 
@@ -618,7 +620,7 @@ current working directory.
 ```json
 {
   "secretKey": "...",
-  "logLevel": "warn",
+  "logLevel": "WARN",
   "offline": true,
   "apiBaseUrl": "https://proxy.slick-demo.com",
   "flagOverrides": {

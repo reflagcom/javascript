@@ -346,8 +346,8 @@ const client = new ReflagClient({
   // ... other configuration options
 });
 
-// Initialize the client
-await client.initialize();
+// Initialize the client. The provider shows the loading slot until it's ready.
+void client.initialize();
 </script>
 
 <template>
@@ -662,7 +662,6 @@ Available events include:
 
 - `flagsUpdated`: Triggered when flags are updated
 - `track`: Triggered when tracking events are sent
-- `feedback`: Triggered when feedback is sent
 
 ```vue
 <script setup lang="ts">
