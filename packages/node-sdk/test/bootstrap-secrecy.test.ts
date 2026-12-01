@@ -117,13 +117,13 @@ describe("bootstrap visibility boundary", () => {
             resolved: true,
             variantKey: "on",
             sourceVersionId: "version:public",
-            matchedRuleId: "public-target",
             ruleResults: [{ ruleId: "public-target", matched: true }],
             errors: [{ code: "MISSING_CONTEXT_FIELD", field: "user.plan" }],
           },
         },
       });
       const serialized = JSON.stringify(bootstrap);
+      expect(bootstrap).toStrictEqual(JSON.parse(serialized));
       for (const privateData of [
         privatePayload,
         "private-dependency",
@@ -153,6 +153,37 @@ describe("bootstrap visibility boundary", () => {
       );
     },
   );
+
+  it("keeps only the fields needed to bootstrap a percentage rollout", async () => {
+    const flag = definition("rollout", null);
+    flag.rules.unshift({
+      id: "rollout-rule",
+      filter: { type: "constant", value: true },
+      result: {
+        type: "percentageDistribution",
+        key: "rollout",
+        attribute: "company.id",
+        allocations: [
+          {
+            percentage: 100,
+            destination: { type: "variant", variantKey: "default" },
+          },
+        ],
+      },
+    });
+    const h = harness(snapshot([flag]));
+    await h.client.initialize();
+    expect(h.client.getFlagsForBootstrap(context).flags).toStrictEqual({
+      rollout: {
+        value: null,
+        resolved: true,
+        variantKey: "default",
+        sourceVersionId: "version:rollout",
+        ruleResults: [{ ruleId: "rollout-rule", matched: true }],
+        errors: [],
+      },
+    });
+  });
 
   it.each([undefined, null, "false", 0, {}, true])(
     "does not treat visibility %j as an explicit public declaration",
@@ -187,7 +218,6 @@ describe("bootstrap visibility boundary", () => {
     const bootstrap = h.client.getFlagsForBootstrap(context);
     expect(bootstrap.flags).toEqual({
       public: {
-        flagKey: "public",
         value: { nested: [false] },
         resolved: false,
         ruleResults: [],

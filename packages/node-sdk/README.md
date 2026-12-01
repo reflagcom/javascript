@@ -422,8 +422,10 @@ console.log(bootstrappedState);
 //     "huddle-settings": {
 //       "value": { "maxParticipants": 50, "videoQuality": "hd" },
 //       "variantKey": "enhanced",
+//       "sourceVersionId": "example-version",
 //       "resolved": true,
-//       ...
+//       "ruleResults": [{ "ruleId": "example-rule", "matched": true }],
+//       "errors": []
 //     }
 //   },
 //   flagStateVersion: 42
@@ -447,7 +449,7 @@ const bootstrappedState = boundClient.getFlagsForBootstrap();
 
 ### Key differences from `getFlags()`
 
-- **Raw data**: Returns the evaluated raw flags, including their values and evaluation details, as JSON serializable objects
+- **Bootstrap data**: Returns JSON-safe flag values and the metadata needed to record checks in the client, without the full evaluation trace
 - **Public flags only**: Leaves out flags that aren't marked `secret: false`
 - **No checks**: Doesn't record `check` events
 - **Context included**: Returns both the evaluated flags and the context used for evaluation

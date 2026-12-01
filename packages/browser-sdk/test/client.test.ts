@@ -112,6 +112,59 @@ describe("direct values and root checks", () => {
     expect(checks()[0].evalErrors).toEqual([error]);
   });
 
+  test("reserializes only bootstrap fields without losing check metadata", async () => {
+    const client = create({
+      bootstrappedState: {
+        protocolVersion: 2,
+        context: { user: { id: "alice" } },
+        flags: {
+          flagA: {
+            ...selectedFlag(null, "none"),
+            matchedRuleId: "split",
+            allocationIndex: 0,
+            ruleResults: [
+              { ruleId: "skipped", matched: false },
+              {
+                ruleId: "split",
+                matched: true,
+                allocationIndex: 0,
+                destination: { type: "variant", variantKey: "none" },
+              },
+            ],
+          },
+          unresolved: { resolved: false, ruleResults: [], errors: [] },
+        },
+      },
+    });
+    expect(client.getFlagResults().flagA.allocationIndex).toBe(0);
+    const state = client.getFlagsForBootstrap();
+    expect(state).toStrictEqual(JSON.parse(JSON.stringify(state)));
+    expect(state).not.toHaveProperty("flagStateVersion");
+    expect(state.flags.flagA).toStrictEqual({
+      value: null,
+      resolved: true,
+      variantKey: "none",
+      sourceVersionId: "version-1",
+      ruleResults: [
+        { ruleId: "skipped", matched: false },
+        { ruleId: "split", matched: true },
+      ],
+      errors: [],
+    });
+    expect(state.flags.unresolved).not.toHaveProperty("value");
+
+    const restored = create({ bootstrappedState: state });
+    expect(restored.getFlag("flagA", null)).toBeNull();
+    expect(restored.getFlag("unresolved", "fallback")).toBe("fallback");
+    await restored.stop();
+    expect(checks()[0]).toMatchObject({
+      key: "flagA",
+      evalResult: "none",
+      sourceVersionId: "version-1",
+      evalRuleResults: [false, true],
+    });
+  });
+
   test("registers an ignored root read immediately, but diagnostics/bootstrap register none; delivery stays buffered", async () => {
     const client = create();
     const check = vi.fn();

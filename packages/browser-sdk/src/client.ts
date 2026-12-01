@@ -13,7 +13,13 @@ import {
 } from "./feedback/feedback";
 import * as feedbackLib from "./feedback/ui";
 import { isValidBootstrapSnapshot } from "./flag/bootstrap";
-import { CheckEvent, FlagsClient, OptInFlag, RawFlags } from "./flag/flags";
+import {
+  type BootstrappedFlags,
+  CheckEvent,
+  FlagsClient,
+  OptInFlag,
+  RawFlags,
+} from "./flag/flags";
 import { isValidFlagStateVersion } from "./flag/flagStateVersion";
 import {
   FlagDefaultValue,
@@ -226,7 +232,7 @@ export type FlagDefinitions = Readonly<Array<string>>;
 export type BootstrappedState = {
   protocolVersion: 2;
   context: ReflagContext;
-  flags: RawFlags;
+  flags: BootstrappedFlags;
   flagStateVersion?: number;
 };
 
@@ -1150,11 +1156,36 @@ export class ReflagClient {
   }
 
   getFlagsForBootstrap(): BootstrappedState {
+    const flagStateVersion = this.flagsClient.getFlagStateVersion();
+    const flags = Object.fromEntries(
+      Object.entries(this.getFlagResults()).map(([key, flag]) => [
+        key,
+        {
+          resolved: flag.resolved,
+          ...(flag.value === undefined ? {} : { value: flag.value }),
+          ...(flag.variantKey === undefined ||
+          flag.sourceVersionId === undefined
+            ? {}
+            : {
+                variantKey: flag.variantKey,
+                sourceVersionId: flag.sourceVersionId,
+              }),
+          ruleResults: flag.ruleResults.map(({ ruleId, matched }) => ({
+            ruleId,
+            matched,
+          })),
+          errors: flag.errors,
+          ...(flag.optInEnabled === undefined
+            ? {}
+            : { optInEnabled: flag.optInEnabled, optIn: flag.optIn }),
+        },
+      ]),
+    );
     return {
       protocolVersion: 2,
       context: this.getContext(),
-      flags: this.getFlagResults(),
-      flagStateVersion: this.flagsClient.getFlagStateVersion(),
+      flags,
+      ...(flagStateVersion === undefined ? {} : { flagStateVersion }),
     };
   }
 

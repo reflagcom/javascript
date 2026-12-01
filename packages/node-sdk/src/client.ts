@@ -522,9 +522,22 @@ export class ReflagClient {
         .map(([key, result]) => [
           key,
           {
-            ...result,
-            // Match publishable-key HTTP evaluation: dependency origins can name
-            // private flags or segments, even when the requested root is public.
+            resolved: result.resolved,
+            ...(result.value === undefined ? {} : { value: result.value }),
+            ...(result.resolved &&
+            result.variantKey !== undefined &&
+            result.sourceVersionId !== undefined
+              ? {
+                  variantKey: result.variantKey,
+                  sourceVersionId: result.sourceVersionId,
+                }
+              : {}),
+            // v2 readers require rule IDs, even though checks only send match booleans.
+            ruleResults: result.ruleResults.map(({ ruleId, matched }) => ({
+              ruleId,
+              matched,
+            })),
+            // Dependency origins can name private flags or segments.
             errors: result.errors.map(({ source: _source, ...error }) => error),
           },
         ]),
