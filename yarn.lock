@@ -6133,7 +6133,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@reflag/management-sdk@npm:0.2.0, @reflag/management-sdk@workspace:*, @reflag/management-sdk@workspace:packages/management-sdk":
+"@reflag/management-sdk@workspace:*, @reflag/management-sdk@workspace:packages/management-sdk":
   version: 0.0.0-use.local
   resolution: "@reflag/management-sdk@workspace:packages/management-sdk"
   dependencies:
@@ -6278,14 +6278,6 @@ __metadata:
   peerDependenciesMeta:
     react-dom:
       optional: true
-  languageName: unknown
-  linkType: soft
-
-"@reflag/rest-api-sdk@workspace:packages/rest-api-sdk":
-  version: 0.0.0-use.local
-  resolution: "@reflag/rest-api-sdk@workspace:packages/rest-api-sdk"
-  dependencies:
-    "@reflag/management-sdk": "npm:0.2.0"
   languageName: unknown
   linkType: soft
 
