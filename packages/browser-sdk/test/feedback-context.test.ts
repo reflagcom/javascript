@@ -150,3 +150,17 @@ test("keeps automatic feedback off when it's disabled", async () => {
 
   expect(eventSourceFactory).not.toHaveBeenCalled();
 });
+
+test("doesn't reconnect a stopped client when the first user ID arrives", async () => {
+  const { client, eventSourceFactory } = create(undefined, {
+    enableLiveFlagUpdates: true,
+  });
+  await client.initialize();
+  expect(eventSourceFactory).toHaveBeenCalledOnce();
+  await client.stop();
+
+  await client.setContext({ user: { id: "alice" } });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(eventSourceFactory).toHaveBeenCalledOnce();
+});

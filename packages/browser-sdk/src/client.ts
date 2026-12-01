@@ -1634,14 +1634,10 @@ export class ReflagClient {
       // The client started without a user. Start automatic feedback now.
       this.autoFeedback = this.createAutoFeedback();
       if (!this.autoFeedback) return;
-      // Before initialize(), it opens the connection itself. With live updates
-      // on, the connection already exists and is reopened below.
-      if (
-        !this.pubSubInit &&
-        (this.state === "idle" || this.state === "stopped")
-      ) {
-        return;
-      }
+      // Before initialize(), or after stop(), don't open a connection;
+      // initialize() opens it. With live updates on, the connection already
+      // exists and is reopened below.
+      if (this.state === "idle" || this.state === "stopped") return;
       if (!this.pubSubInit) {
         if (!this.hasPubSubTransport()) return;
         this.pubSubInit = this.initializePubSub().catch((e) => {
