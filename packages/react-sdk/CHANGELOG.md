@@ -1,5 +1,18 @@
 # @reflag/react-sdk
 
+## 2.1.0
+
+### Minor Changes
+
+- 954f6db: Browser and framework SDKs ignore rule-by-rule evaluation traces. The deprecated `getFlagResults().<flag>.ruleResults` array is now empty, and browser check events no longer include `evalRuleResults`. Flag values, variant and source version IDs, and evaluation errors are unchanged. Browser and Node bootstrap snapshots still include an empty `ruleResults` array for older v2 readers. Node evaluation results and check events are unchanged.
+
+### Patch Changes
+
+- 0dafcd5: Return smaller, JSON-safe bootstrap snapshots that remain compatible with existing v2 clients. Updated clients also accept bootstrap snapshots without `ruleResults`; flag values and exposure tracking are unchanged.
+- Updated dependencies [954f6db]
+- Updated dependencies [0dafcd5]
+  - @reflag/browser-sdk@2.1.0
+
 ## 2.0.0
 
 ### Major Changes
