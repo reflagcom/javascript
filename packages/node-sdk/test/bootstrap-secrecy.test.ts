@@ -117,13 +117,13 @@ describe("bootstrap visibility boundary", () => {
             resolved: true,
             variantKey: "on",
             sourceVersionId: "version:public",
-            matchedRuleId: "public-target",
             ruleResults: [{ ruleId: "public-target", matched: true }],
             errors: [{ code: "MISSING_CONTEXT_FIELD", field: "user.plan" }],
           },
         },
       });
       const serialized = JSON.stringify(bootstrap);
+      expect(bootstrap).toStrictEqual(JSON.parse(serialized));
       for (const privateData of [
         privatePayload,
         "private-dependency",
@@ -153,6 +153,69 @@ describe("bootstrap visibility boundary", () => {
       );
     },
   );
+
+  it("keeps only the fields needed to bootstrap a percentage rollout", async () => {
+    const flag = definition("rollout", null);
+    flag.rules.unshift({
+      id: "rollout-rule",
+      filter: { type: "constant", value: true },
+      result: {
+        type: "percentageDistribution",
+        key: "rollout",
+        attribute: "company.id",
+        allocations: [
+          {
+            percentage: 100,
+            destination: { type: "variant", variantKey: "default" },
+          },
+        ],
+      },
+    });
+    const h = harness(snapshot([flag]));
+    await h.client.initialize();
+    expect(h.client.getFlagsForBootstrap(context).flags).toStrictEqual({
+      rollout: {
+        value: null,
+        resolved: true,
+        variantKey: "default",
+        sourceVersionId: "version:rollout",
+        ruleResults: [{ ruleId: "rollout-rule", matched: true }],
+        errors: [],
+      },
+    });
+  });
+
+  it("leaves flags without an evaluated value out of the snapshot", async () => {
+    const flag = definition("unresolved", false);
+    flag.rules.unshift({
+      id: "unresolved-rollout",
+      filter: { type: "constant", value: true },
+      result: Object.assign(
+        {
+          type: "percentageDistribution" as const,
+          key: "unresolved-rollout",
+          attribute: "company.id",
+          allocations: [
+            {
+              percentage: 100,
+              destination: { type: "variant" as const, variantKey: "default" },
+            },
+          ],
+        },
+        // Force evaluation to return no value despite the required catch-all.
+        { error: "Unusable rollout" },
+      ),
+    });
+    const h = harness(snapshot([flag, definition("available", null)]));
+    await h.client.initialize();
+    expect(h.client.getFlags(context)).toStrictEqual({
+      unresolved: undefined,
+      available: null,
+    });
+    expect(h.client.getFlagsForBootstrap(context).flags).toStrictEqual({
+      available: expect.objectContaining({ value: null }),
+    });
+  });
 
   it.each([undefined, null, "false", 0, {}, true])(
     "does not treat visibility %j as an explicit public declaration",
@@ -187,7 +250,6 @@ describe("bootstrap visibility boundary", () => {
     const bootstrap = h.client.getFlagsForBootstrap(context);
     expect(bootstrap.flags).toEqual({
       public: {
-        flagKey: "public",
         value: { nested: [false] },
         resolved: false,
         ruleResults: [],

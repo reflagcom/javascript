@@ -9,6 +9,7 @@ const bound = client.bindClient({});
 expectTypeOf(client.getFlag({}, "release")).toEqualTypeOf<boolean>();
 expectTypeOf(client.getFlag({}, "release", false)).toEqualTypeOf<boolean>();
 expectTypeOf(bound.getFlag("release")).toEqualTypeOf<boolean>();
+
 expectTypeOf(client.getFlag({}, "number", 0)).toEqualTypeOf<number>();
 expectTypeOf(bound.getFlag("string", "Swift")).toEqualTypeOf<string>();
 expectTypeOf(client.getFlag({}, "json", null)).toEqualTypeOf<FlagValue>();
@@ -77,4 +78,15 @@ expectTypeOf(
 ).toEqualTypeOf<Settings>();
 expectTypeOf(client.getFlagRemote("settings", interfaceDefault)).toEqualTypeOf<
   Promise<Settings>
+>();
+
+// Node bootstrap must be assignable to the original v2 browser flag shape.
+expectTypeOf(client.getFlagsForBootstrap({}).flags).toExtend<
+  Record<
+    string,
+    {
+      value: FlagValue | undefined;
+      ruleResults: { ruleId: string; matched: boolean }[];
+    }
+  >
 >();

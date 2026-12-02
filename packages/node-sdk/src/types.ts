@@ -105,7 +105,14 @@ export type RawFlags = Record<string, RawFlag>;
 export type BootstrappedFlags = {
   protocolVersion: 2;
   context: Context;
-  flags: RawFlags;
+  flags: Record<
+    string,
+    Pick<RawFlag, "resolved" | "variantKey" | "sourceVersionId"> & {
+      value: FlagValue;
+      ruleResults: Pick<RawFlag["ruleResults"][number], "ruleId" | "matched">[];
+      errors: (EvaluationError & { source?: never })[];
+    }
+  >;
   flagStateVersion?: number;
 };
 export type EvaluatedFlagsAPIResponse = {
