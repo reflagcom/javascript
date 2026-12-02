@@ -67,16 +67,14 @@ describe("v2 snapshots", () => {
     });
     const singular = client.getFlag("settings")!;
     (singular.value as { nested: number[] }).nested.push(2);
-    singular.ruleResults[0].matched = false;
+    singular.ruleResults.push({ ruleId: "mutated", matched: true });
     singular.errors.push({ code: "TEST", message: "mutated" });
     expect(client.getFlag("settings")).toEqual(flag);
 
     const batch = client.getFlags();
     batch.settings.value = false;
-    batch.settings.ruleResults[0].matched = false;
     const fetched = client.getFetchedFlags();
     fetched.settings.value = false;
-    fetched.settings.ruleResults[0].matched = false;
     expect(client.getFlags()).toEqual({ settings: flag });
     expect(client.getFetchedFlags()).toEqual({ settings: flag });
     expect(client.getFlag("settings")).toEqual(flag);
@@ -134,13 +132,6 @@ describe("v2 snapshots", () => {
       {
         ...flagResponse,
         flags: { bad: { ...selectedFlag(true), sourceVersionId: undefined } },
-      },
-    ],
-    [
-      "malformed rule diagnostics",
-      {
-        ...flagResponse,
-        flags: { bad: { ...selectedFlag(true), ruleResults: [true] } },
       },
     ],
     [

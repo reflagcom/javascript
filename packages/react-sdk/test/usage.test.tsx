@@ -304,6 +304,7 @@ describe("direct-value hooks", () => {
         sourceVersionId: "version-2",
         flagStateVersion: 2,
       });
+      expect(check.mock.calls[1][0]).not.toHaveProperty("evalRuleResults");
       (first as { items: string[] }).items.push("mutated");
       expect(result.current[1]).toEqual(value);
       expect(client.getFlag("settings", null)).toEqual(value);

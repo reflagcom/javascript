@@ -22,22 +22,12 @@ function setup() {
 afterEach(() => vi.useRealTimers());
 
 describe("v2 evaluated cache", () => {
-  const rule = { ruleId: "rule", matched: true };
   const error = { code: "MISSING_CONTEXT_FIELD", message: "missing" };
 
   test("accepts diagnostic optional fields and preserves their values", () => {
     const flags = {
       flagA: {
         ...selectedFlag(true),
-        ruleResults: [
-          rule,
-          { ...rule, allocationIndex: 0, destination: { type: "nextRule" } },
-          {
-            ...rule,
-            allocationIndex: 1,
-            destination: { type: "variant", variantKey: "" },
-          },
-        ],
         errors: [
           error,
           { ...error, source: { type: "flag", key: "parent" } },
@@ -53,43 +43,17 @@ describe("v2 evaluated cache", () => {
     expect(parseAPIFlagsResponse(flags)).toEqual(flags);
   });
 
-  test("accepts omitted rule results only in bootstrap snapshots", () => {
-    const { ruleResults: _ruleResults, ...flagA } = selectedFlag(true);
-    expect(parseAPIFlagsResponse({ flagA }, true)).toEqual({
-      flagA: { ...flagA, ruleResults: [] },
-    });
-    expect(parseAPIFlagsResponse({ flagA })).toBeUndefined();
-    expect(
-      parseAPIFlagsResponse({ flagA: { ...flagA, ruleResults: null } }, true),
-    ).toBeUndefined();
-  });
-
   test.each([
-    null,
-    true,
     {},
-    { ...rule, ruleId: null },
-    { ...rule, ruleId: 1 },
-    { ...rule, matched: undefined },
-    { ...rule, matched: 1 },
-    ...[-1, 0.5, Infinity, NaN, "0", null].map((allocationIndex) => ({
-      ...rule,
-      allocationIndex,
-    })),
-    ...[
-      null,
-      [],
-      { type: "unknown" },
-      { type: "variant" },
-      { type: "variant", variantKey: 1 },
-    ].map((destination) => ({ ...rule, destination })),
-  ])("rejects malformed rule diagnostics atomically: %j", (invalidRule) => {
-    const flags = {
-      good: selectedFlag(true),
-      bad: { ...selectedFlag(true), ruleResults: [invalidRule] },
-    };
-    expect(parseAPIFlagsResponse(flags)).toBeUndefined();
-    expect(parseAPIFlagsResponse(flags, true)).toBeUndefined();
+    { ruleResults: [{ ruleId: "rule", matched: true }] },
+    { ruleResults: null },
+    { ruleResults: [true] },
+  ])("ignores rule results in live and bootstrap snapshots: %j", (trace) => {
+    const expected = selectedFlag(true);
+    const { ruleResults: _ruleResults, ...value } = expected;
+    const flags = { flagA: { ...value, ...trace } };
+    expect(parseAPIFlagsResponse(flags)).toEqual({ flagA: expected });
+    expect(parseAPIFlagsResponse(flags, true)).toEqual({ flagA: expected });
   });
 
   test.each([
