@@ -1,5 +1,6 @@
 import { promises as fs } from "fs";
 import path from "path";
+import { setTimeout as delay } from "timers/promises";
 
 import type {
   FlagDefinition,
@@ -115,12 +116,10 @@ type GCSObjectStore = {
 
 export type RedisFallbackProviderOptions = {
   /**
-   * Optional Redis client. When omitted, a client is created using `REDIS_URL`.
+   * Optional Redis client with node-redis-compatible `get` and `eval` methods.
+   * When omitted, a client is created using `REDIS_URL`.
    */
-  client?: {
-    get(key: string): Promise<string | null | undefined>;
-    set(key: string, value: string): Promise<unknown>;
-  };
+  client?: RedisFallbackClient;
 
   /**
    * Prefix for generated per-environment keys.
@@ -129,6 +128,33 @@ export type RedisFallbackProviderOptions = {
    */
   keyPrefix?: string;
 };
+
+type RedisFallbackClient = {
+  get(key: string): Promise<string | null | undefined>;
+  eval(
+    script: string,
+    options: { keys: string[]; arguments: string[] },
+  ): Promise<unknown>;
+};
+
+// Keep the comparison and write together on the server. An unversioned
+// snapshot must not replace a versioned one.
+const saveRedisSnapshot = `
+local current = redis.call('GET', KEYS[1])
+if current then
+    local ok, snapshot = pcall(cjson.decode, current)
+    if ok and type(snapshot) == 'table' and snapshot.version == 2 then
+        local version = snapshot.flagStateVersion
+        if type(version) == 'number' and version >= 0
+            and version <= 9007199254740991 and version % 1 == 0
+            and version > tonumber(ARGV[2]) then
+            return 0
+        end
+    end
+end
+redis.call('SET', KEYS[1], ARGV[1])
+return 1
+`;
 
 export type StaticFallbackProviderOptions = {
   /**
@@ -372,29 +398,63 @@ export function createStaticFallbackProvider({
   };
 }
 
+async function loadFileSnapshot(filePath: string) {
+  try {
+    return parseSnapshot(await fs.readFile(filePath, "utf-8"));
+  } catch (error: any) {
+    if (error?.code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+async function acquireFileLock(lockPath: string) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.mkdir(lockPath);
+      return;
+    } catch (error: any) {
+      // Do not steal a stale-looking lock: its writer may still resume.
+      if (error?.code !== "EEXIST" || attempt >= 100) throw error;
+      await delay(20);
+    }
+  }
+}
+
 export function createFileFallbackProvider({
   directory,
 }: FileFallbackProviderOptions = {}): FlagsFallbackProvider {
   return {
-    async load(context) {
-      const resolvedPath = snapshotFilePath(context, directory);
-      try {
-        const fileContents = await fs.readFile(resolvedPath, "utf-8");
-        return parseSnapshot(fileContents);
-      } catch (error: any) {
-        if (error?.code === "ENOENT") {
-          return undefined;
-        }
-        throw error;
-      }
+    load(context) {
+      return loadFileSnapshot(snapshotFilePath(context, directory));
     },
 
     async save(context, snapshot) {
       const resolvedPath = snapshotFilePath(context, directory);
       await fs.mkdir(path.dirname(resolvedPath), { recursive: true });
       const tempPath = `${resolvedPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      await fs.writeFile(tempPath, JSON.stringify(snapshot), "utf-8");
-      await fs.rename(tempPath, resolvedPath);
+      const lockPath = `${resolvedPath}.lock`;
+      try {
+        await fs.writeFile(tempPath, JSON.stringify(snapshot), "utf-8");
+        await acquireFileLock(lockPath);
+        try {
+          const current = await loadFileSnapshot(resolvedPath).catch(
+            (error) => {
+              if (!(error instanceof SyntaxError)) throw error;
+              return undefined; // A corrupt file must not block recovery.
+            },
+          );
+          if (
+            (snapshot.flagStateVersion ?? -1) >=
+            (current?.flagStateVersion ?? -1)
+          ) {
+            await fs.rename(tempPath, resolvedPath);
+          }
+        } finally {
+          await fs.rmdir(lockPath);
+        }
+      } finally {
+        await fs.rm(tempPath, { force: true });
+      }
     },
   };
 }
@@ -502,12 +562,10 @@ export function createRedisFallbackProvider({
   keyPrefix,
 }: RedisFallbackProviderOptions = {}): FlagsFallbackProvider {
   let defaultClient:
-    | {
-        get(key: string): Promise<string | null | undefined>;
-        set(key: string, value: string): Promise<unknown>;
+    | (RedisFallbackClient & {
         connect(): Promise<unknown>;
         isOpen: boolean;
-      }
+      })
     | undefined;
   let connectPromise: Promise<unknown> | undefined;
 
@@ -548,10 +606,13 @@ export function createRedisFallbackProvider({
 
     async save(context, snapshot) {
       const redis = await getClient();
-      await redis.set(
-        snapshotRedisKey(context, keyPrefix),
-        JSON.stringify(snapshot),
-      );
+      await redis.eval(saveRedisSnapshot, {
+        keys: [snapshotRedisKey(context, keyPrefix)],
+        arguments: [
+          JSON.stringify(snapshot),
+          String(snapshot.flagStateVersion ?? -1),
+        ],
+      });
     },
   };
 }

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 
@@ -58,6 +58,38 @@ describe("flagsFallbackProvider", () => {
     ).toEqual(snapshot);
     await expect(provider.load(context)).resolves.toEqual(snapshot);
   });
+  it("keeps the highest file version across concurrent providers", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "reflag-node-sdk-"));
+    const options = { directory: tempDir };
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        fallbackProviders.file(options).save(context, {
+          ...snapshot,
+          flagStateVersion: 10 - i,
+        }),
+      ),
+    );
+    const provider = fallbackProviders.file(options);
+    const latest = { ...snapshot, flagStateVersion: 10 };
+    await provider.save(context, {
+      ...snapshot,
+      savedAt: "2026-03-10T00:00:00Z",
+    });
+    await provider.save(context, { ...snapshot, flagStateVersion: undefined });
+    await expect(provider.load(context)).resolves.toEqual(latest);
+
+    const refreshed = { ...latest, savedAt: "2026-03-10T00:00:00Z" };
+    await provider.save(context, refreshed);
+    await expect(provider.load(context)).resolves.toEqual(refreshed);
+    await expect(readdir(tempDir)).resolves.toEqual([filename]);
+  });
+  it("replaces a corrupt file snapshot", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "reflag-node-sdk-"));
+    await writeFile(path.join(tempDir, filename), "{broken");
+    const provider = fallbackProviders.file({ directory: tempDir });
+    await provider.save(context, snapshot);
+    await expect(provider.load(context)).resolves.toEqual(snapshot);
+  });
   it.each([
     { ...snapshot, version: 1 },
     { ...snapshot, segments: undefined },
@@ -65,7 +97,7 @@ describe("flagsFallbackProvider", () => {
     { ...snapshot, savedAt: "invalid" },
   ])("rejects incompatible fallback envelopes %#", async (value) => {
     const provider = fallbackProviders.redis({
-      client: { get: vi.fn(async () => JSON.stringify(value)), set: vi.fn() },
+      client: { get: vi.fn(async () => JSON.stringify(value)), eval: vi.fn() },
     });
     await expect(provider.load(context)).resolves.toBeUndefined();
   });
@@ -181,7 +213,9 @@ describe("flagsFallbackProvider", () => {
   });
   it("loads Redis snapshots in a versioned namespace", async () => {
     const get = vi.fn(async () => JSON.stringify(snapshot));
-    const provider = fallbackProviders.redis({ client: { get, set: vi.fn() } });
+    const provider = fallbackProviders.redis({
+      client: { get, eval: vi.fn() },
+    });
     await expect(provider.load(context)).resolves.toEqual(snapshot);
     expect(get).toHaveBeenCalledWith(
       `reflag:flags-fallback:v2:${context.secretKeyHash.slice(0, 16)}`,
@@ -190,22 +224,24 @@ describe("flagsFallbackProvider", () => {
   it("returns undefined for missing Redis snapshots", async () => {
     await expect(
       fallbackProviders
-        .redis({ client: { get: vi.fn(async () => null), set: vi.fn() } })
+        .redis({ client: { get: vi.fn(async () => null), eval: vi.fn() } })
         .load(context),
     ).resolves.toBeUndefined();
   });
-  it("trims Redis prefixes and saves versioned keys", async () => {
-    const set = vi.fn();
+  it("sends a single Redis script call with the snapshot, version, and trimmed key", async () => {
+    const evaluate = vi.fn();
+    const get = vi.fn();
     await fallbackProviders
       .redis({
-        client: { get: vi.fn(), set },
+        client: { get, eval: evaluate },
         keyPrefix: "reflag:flags-fallback:::",
       })
       .save(context, snapshot);
-    expect(set).toHaveBeenCalledWith(
-      `reflag:flags-fallback:v2:${context.secretKeyHash.slice(0, 16)}`,
-      JSON.stringify(snapshot),
-    );
+    expect(get).not.toHaveBeenCalled();
+    expect(evaluate).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      keys: [`reflag:flags-fallback:v2:${context.secretKeyHash.slice(0, 16)}`],
+      arguments: [JSON.stringify(snapshot), "1"],
+    });
   });
   it("requires REDIS_URL when no Redis client is provided", async () => {
     const previous = process.env.REDIS_URL;

@@ -300,13 +300,21 @@ await client.initialize();
 
 The file provider stores one snapshot file per environment in the configured
 `directory`, using the filename
-`flags-fallback-v2-<secretKeyHash.slice(0, 16)>.json`.
+`flags-fallback-v2-<secretKeyHash.slice(0, 16)>.json`. Writers sharing the same file
+use a sibling `<snapshot>.lock` directory to check the stored `flagStateVersion` before
+replacing the snapshot. If a process crashes and leaves the lock behind, stop writers
+before removing that directory. Readers can still load the last complete snapshot.
 
 ##### Redis provider
 
 The built-in Redis provider creates a Redis client automatically when omitted and uses `REDIS_URL` from the environment. It stores snapshots under the configured `keyPrefix` and appends the first 16 characters of the secret key hash to that prefix.
 
 Without a `keyPrefix` set, it will default to the key `reflag:flags-fallback:v2:<secretKeyHash.slice(0, 16)>`. When you provide a custom `keyPrefix`, any trailing `:` is trimmed before `:v2:` and the hash suffix are appended.
+
+The provider uses a Lua script to check the stored `flagStateVersion` and write in one
+operation. Redis must allow `EVAL`, `GET`, and `SET` for this provider. If you supply a
+custom client, it must implement node-redis-compatible `get` and `eval` methods; `get`
+and `set` alone are not enough.
 
 ```typescript
 import { ReflagClient, fallbackProviders } from "@reflag/node-sdk";
