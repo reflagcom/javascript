@@ -97,7 +97,7 @@ describe("flagsFallbackProvider", () => {
     { ...snapshot, savedAt: "invalid" },
   ])("rejects incompatible fallback envelopes %#", async (value) => {
     const provider = fallbackProviders.redis({
-      client: { get: vi.fn(async () => JSON.stringify(value)), eval: vi.fn() },
+      client: { get: vi.fn(async () => JSON.stringify(value)), set: vi.fn() },
     });
     await expect(provider.load(context)).resolves.toBeUndefined();
   });
@@ -214,7 +214,7 @@ describe("flagsFallbackProvider", () => {
   it("loads Redis snapshots in a versioned namespace", async () => {
     const get = vi.fn(async () => JSON.stringify(snapshot));
     const provider = fallbackProviders.redis({
-      client: { get, eval: vi.fn() },
+      client: { get, set: vi.fn() },
     });
     await expect(provider.load(context)).resolves.toEqual(snapshot);
     expect(get).toHaveBeenCalledWith(
@@ -224,20 +224,50 @@ describe("flagsFallbackProvider", () => {
   it("returns undefined for missing Redis snapshots", async () => {
     await expect(
       fallbackProviders
-        .redis({ client: { get: vi.fn(async () => null), eval: vi.fn() } })
+        .redis({ client: { get: vi.fn(async () => null), set: vi.fn() } })
         .load(context),
     ).resolves.toBeUndefined();
   });
-  it("sends a single Redis script call with the snapshot, version, and trimmed key", async () => {
+  it("keeps get/set-only custom Redis clients working", async () => {
+    const key = `reflag:flags-fallback:v2:${context.secretKeyHash.slice(0, 16)}`;
+    const get = vi.fn<() => Promise<string | null>>().mockResolvedValue(null);
+    const set = vi.fn();
+    const provider = fallbackProviders.redis({ client: { get, set } });
+    await provider.save(context, snapshot);
+    expect(set).toHaveBeenCalledExactlyOnceWith(key, JSON.stringify(snapshot));
+
+    get.mockResolvedValue(JSON.stringify({ ...snapshot, flagStateVersion: 2 }));
+    await provider.save(context, snapshot);
+    await provider.save(context, { ...snapshot, flagStateVersion: undefined });
+    expect(set).toHaveBeenCalledTimes(1);
+
+    get.mockResolvedValue("{corrupt");
+    await provider.save(context, snapshot);
+    expect(set).toHaveBeenCalledTimes(2);
+  });
+  it("does not assume a custom client's eval uses the node-redis signature", async () => {
+    const client = {
+      get: vi.fn(async () => null),
+      set: vi.fn(),
+      eval: vi.fn(),
+    };
+    await fallbackProviders.redis({ client }).save(context, snapshot);
+    expect(client.set).toHaveBeenCalledTimes(1);
+    expect(client.eval).not.toHaveBeenCalled();
+  });
+  it("uses one Redis script call when a custom client opts in", async () => {
     const evaluate = vi.fn();
     const get = vi.fn();
+    const set = vi.fn();
     await fallbackProviders
       .redis({
-        client: { get, eval: evaluate },
+        client: { get, set },
+        eval: evaluate,
         keyPrefix: "reflag:flags-fallback:::",
       })
       .save(context, snapshot);
     expect(get).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
     expect(evaluate).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
       keys: [`reflag:flags-fallback:v2:${context.secretKeyHash.slice(0, 16)}`],
       arguments: [JSON.stringify(snapshot), "1"],

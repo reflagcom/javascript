@@ -116,10 +116,16 @@ type GCSObjectStore = {
 
 export type RedisFallbackProviderOptions = {
   /**
-   * Optional Redis client with node-redis-compatible `get` and `eval` methods.
-   * When omitted, a client is created using `REDIS_URL`.
+   * Optional Redis client. When omitted, a client is created using `REDIS_URL`.
    */
   client?: RedisFallbackClient;
+
+  /**
+   * Optional node-redis-compatible script executor for a supplied client.
+   * Without it, custom clients check the stored version with `get` before
+   * `set`, but cannot prevent races between writers.
+   */
+  eval?: RedisEval;
 
   /**
    * Prefix for generated per-environment keys.
@@ -131,11 +137,13 @@ export type RedisFallbackProviderOptions = {
 
 type RedisFallbackClient = {
   get(key: string): Promise<string | null | undefined>;
-  eval(
-    script: string,
-    options: { keys: string[]; arguments: string[] },
-  ): Promise<unknown>;
+  set(key: string, value: string): Promise<unknown>;
 };
+
+type RedisEval = (
+  script: string,
+  options: { keys: string[]; arguments: string[] },
+) => Promise<unknown>;
 
 // Keep the comparison and write together on the server. An unversioned
 // snapshot must not replace a versioned one.
@@ -559,21 +567,19 @@ export function createGCSFallbackProvider({
 
 export function createRedisFallbackProvider({
   client,
+  eval: evaluate,
   keyPrefix,
 }: RedisFallbackProviderOptions = {}): FlagsFallbackProvider {
   let defaultClient:
     | (RedisFallbackClient & {
+        eval: RedisEval;
         connect(): Promise<unknown>;
         isOpen: boolean;
       })
     | undefined;
   let connectPromise: Promise<unknown> | undefined;
 
-  const getClient = async () => {
-    if (client) {
-      return client;
-    }
-
+  const getDefaultClient = async () => {
     if (!process.env.REDIS_URL) {
       throw new Error(
         "fallbackProviders.redis() requires REDIS_URL to be set when no client is provided",
@@ -582,7 +588,7 @@ export function createRedisFallbackProvider({
 
     if (!defaultClient) {
       const { createClient } = await import("@redis/client");
-      defaultClient = createClient({ url: process.env.REDIS_URL });
+      defaultClient ??= createClient({ url: process.env.REDIS_URL });
     }
 
     if (!defaultClient.isOpen) {
@@ -595,7 +601,7 @@ export function createRedisFallbackProvider({
 
   return {
     async load(context) {
-      const redis = await getClient();
+      const redis = client ?? (await getDefaultClient());
       const raw = await redis.get(snapshotRedisKey(context, keyPrefix));
       if (!raw) {
         return undefined;
@@ -605,14 +611,32 @@ export function createRedisFallbackProvider({
     },
 
     async save(context, snapshot) {
-      const redis = await getClient();
-      await redis.eval(saveRedisSnapshot, {
-        keys: [snapshotRedisKey(context, keyPrefix)],
-        arguments: [
-          JSON.stringify(snapshot),
-          String(snapshot.flagStateVersion ?? -1),
-        ],
-      });
+      const key = snapshotRedisKey(context, keyPrefix);
+      const payload = JSON.stringify(snapshot);
+      const version = snapshot.flagStateVersion ?? -1;
+
+      if (client && !evaluate) {
+        // Preserve the get/set client API. This check is best effort, not atomic.
+        const raw = await client.get(key);
+        let current: FlagsFallbackSnapshot | undefined;
+        try {
+          current = raw ? parseSnapshot(raw) : undefined;
+        } catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+        }
+        if (version >= (current?.flagStateVersion ?? -1)) {
+          await client.set(key, payload);
+        }
+        return;
+      }
+
+      const options = { keys: [key], arguments: [payload, String(version)] };
+      if (client && evaluate) {
+        await evaluate(saveRedisSnapshot, options);
+      } else {
+        const redis = await getDefaultClient();
+        await redis.eval(saveRedisSnapshot, options);
+      }
     },
   };
 }
