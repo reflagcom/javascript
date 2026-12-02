@@ -419,7 +419,7 @@ describe("ReflagBootstrappedProvider", () => {
         resolved: true,
         variantKey: "true",
         sourceVersionId: "version-1",
-        ruleResults: [],
+        ruleResults: [{ ruleId: "legacy-rule", matched: true }],
         errors: [],
       },
     },
@@ -438,15 +438,16 @@ describe("ReflagBootstrappedProvider", () => {
 
     const wrapper = mount(ReflagBootstrappedProvider, {
       props: {
-        publishableKey: "key",
+        publishableKey: "bootstrapped-legacy-trace",
         flags: bootstrappedFlags,
       },
       slots: { default: () => h(Child) },
     });
 
     await nextTick();
-    expect(wrapper.findComponent(Child).vm.client).toBeDefined();
-    expect(wrapper.findComponent(Child).vm.flag).toBe(true);
+    const { client, flag } = wrapper.findComponent(Child).vm;
+    expect(client.getFlagResults()["test-flag"].ruleResults).toEqual([]);
+    expect(flag).toBe(true);
   });
 
   test("enables live flag updates by default for bootstrapped providers", async () => {

@@ -15,7 +15,7 @@ export function selectedFlag(
     variantKey,
     sourceVersionId,
     matchedRuleId: "default",
-    ruleResults: [{ ruleId: "default", matched: true }],
+    ruleResults: [],
     errors: [],
   };
 }
@@ -37,7 +37,13 @@ export const flagResponse = {
   protocolVersion: 2,
   flagStateVersion: 1,
   remoteContextUsed: false,
-  flags: flagsResult,
+  flags: {
+    ...flagsResult,
+    flagA: {
+      ...flagsResult.flagA,
+      ruleResults: [{ ruleId: "default", matched: true }],
+    },
+  },
 };
 
 function checkRequest(request: StrictRequest<DefaultBodyType>) {

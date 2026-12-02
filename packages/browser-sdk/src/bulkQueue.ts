@@ -40,7 +40,6 @@ export type BulkEvent =
       evalResult?: string;
       evalErrors?: CheckEvent["evalErrors"];
       evalContext?: Record<string, any>;
-      evalRuleResults?: boolean[];
       evalMissingFields?: string[];
     }
   | {

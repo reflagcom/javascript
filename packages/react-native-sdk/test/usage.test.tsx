@@ -414,6 +414,9 @@ describe("React Native v2", () => {
         }),
       ]),
     );
+    for (const check of checks) {
+      expect(check).not.toHaveProperty("evalRuleResults");
+    }
   });
 
   test("rejects v1 bootstrap state instead of silently reading wrapper payloads", async () => {

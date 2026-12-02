@@ -975,7 +975,11 @@ export class ReflagClient {
    * @param flags The flags to update.
    * @param triggerEvent Whether to trigger the `flagsUpdated` event.
    */
-  updateFlags(flags: RawFlags, triggerEvent = true, flagStateVersion?: number) {
+  updateFlags(
+    flags: BootstrappedState["flags"],
+    triggerEvent = true,
+    flagStateVersion?: number,
+  ) {
     this.flagsClient.setFetchedFlags(flags, triggerEvent, flagStateVersion);
   }
 
@@ -1162,10 +1166,8 @@ export class ReflagClient {
                 variantKey: flag.variantKey,
                 sourceVersionId: flag.sourceVersionId,
               }),
-          ruleResults: flag.ruleResults.map(({ ruleId, matched }) => ({
-            ruleId,
-            matched,
-          })),
+          // Released v2 readers require the array, even when it is empty.
+          ruleResults: [],
           errors: flag.errors,
           ...(flag.optInEnabled === undefined
             ? {}
@@ -1403,7 +1405,6 @@ export class ReflagClient {
           }
         : {}),
       flagStateVersion: this.flagsClient.getFlagStateVersion(),
-      evalRuleResults: result?.ruleResults.map((rule) => rule.matched),
       evalMissingFields: result?.errors.flatMap((error) =>
         error.code === "MISSING_CONTEXT_FIELD" && error.field
           ? [error.field]

@@ -10,22 +10,6 @@ export function isObject(item: unknown): item is Record<string, any> {
   return item !== null && typeof item === "object" && !Array.isArray(item);
 }
 
-function isRuleEvaluationResult(result: unknown): boolean {
-  return (
-    isObject(result) &&
-    typeof result.ruleId === "string" &&
-    typeof result.matched === "boolean" &&
-    (result.allocationIndex === undefined ||
-      (Number.isInteger(result.allocationIndex) &&
-        result.allocationIndex >= 0)) &&
-    (result.destination === undefined ||
-      (isObject(result.destination) &&
-        (result.destination.type === "nextRule" ||
-          (result.destination.type === "variant" &&
-            typeof result.destination.variantKey === "string"))))
-  );
-}
-
 function isEvaluationError(error: unknown): boolean {
   return (
     isObject(error) &&
@@ -65,9 +49,6 @@ export function parseAPIFlagsResponse(
         isFlagValue(flag.value) ||
         (bootstrap && flag.resolved === false && flag.value === undefined)
       ) ||
-      (!(bootstrap && flag.ruleResults === undefined) &&
-        (!Array.isArray(flag.ruleResults) ||
-          !flag.ruleResults.every(isRuleEvaluationResult))) ||
       !Array.isArray(flag.errors) ||
       !flag.errors.every(isEvaluationError) ||
       (flag.matchedRuleId !== undefined &&
@@ -112,7 +93,7 @@ export function parseAPIFlagsResponse(
       sourceVersionId: flag.sourceVersionId,
       matchedRuleId: flag.matchedRuleId,
       allocationIndex: flag.allocationIndex,
-      ruleResults: flag.ruleResults ?? [],
+      ruleResults: [],
       errors: flag.errors,
       ...(flag.optInEnabled === undefined
         ? {}

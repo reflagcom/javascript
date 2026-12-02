@@ -532,11 +532,8 @@ export class ReflagClient {
               sourceVersionId: result.sourceVersionId,
             }
           : {}),
-        // Released v2 readers require the array and its rule IDs.
-        ruleResults: result.ruleResults.map(({ ruleId, matched }) => ({
-          ruleId,
-          matched,
-        })),
+        // Released v2 readers require the array, even when it is empty.
+        ruleResults: [],
         // Dependency origins can name private flags or segments.
         errors: result.errors.map(({ source: _source, ...error }) => error),
       };

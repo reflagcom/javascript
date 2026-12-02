@@ -117,7 +117,7 @@ describe("bootstrap visibility boundary", () => {
             resolved: true,
             variantKey: "on",
             sourceVersionId: "version:public",
-            ruleResults: [{ ruleId: "public-target", matched: true }],
+            ruleResults: [],
             errors: [{ code: "MISSING_CONTEXT_FIELD", field: "user.plan" }],
           },
         },
@@ -179,7 +179,7 @@ describe("bootstrap visibility boundary", () => {
         resolved: true,
         variantKey: "default",
         sourceVersionId: "version:rollout",
-        ruleResults: [{ ruleId: "rollout-rule", matched: true }],
+        ruleResults: [],
         errors: [],
       },
     });

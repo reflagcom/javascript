@@ -82,6 +82,7 @@ export type RawFlag = {
   sourceVersionId?: string;
   matchedRuleId?: string;
   allocationIndex?: number;
+  /** @deprecated Browser results no longer include a rule trace. This array is always empty. */
   ruleResults: RuleEvaluationResult[];
   errors: EvaluationError[];
   /** Absent in Node bootstrap/older snapshots; null optIn means unavailable. */
@@ -168,6 +169,7 @@ export interface CheckEvent {
   sourceVersionId?: string;
   flagStateVersion?: number;
   evalContext?: ReflagContext;
+  /** @deprecated Browser checks no longer include rule match results. */
   evalRuleResults?: boolean[];
   evalMissingFields?: string[];
   evalErrors?: EvaluationError[];

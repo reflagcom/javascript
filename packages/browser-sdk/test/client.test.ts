@@ -116,8 +116,8 @@ describe("direct values and root checks", () => {
       key: "flagA",
       evalResult: "enhanced",
       sourceVersionId: "bootstrap-version",
-      evalRuleResults: [],
     });
+    expect(checks()[0]).not.toHaveProperty("evalRuleResults");
   });
 
   test("forwards v2 diagnostics without adding initialization errors to bootstrap reads", async () => {
@@ -161,7 +161,10 @@ describe("direct values and root checks", () => {
         },
       },
     });
-    expect(client.getFlagResults().flagA.allocationIndex).toBe(0);
+    expect(client.getFlagResults().flagA).toMatchObject({
+      allocationIndex: 0,
+      ruleResults: [],
+    });
     const state = client.getFlagsForBootstrap();
     expect(state).toStrictEqual(JSON.parse(JSON.stringify(state)));
     expect(state).not.toHaveProperty("flagStateVersion");
@@ -170,10 +173,7 @@ describe("direct values and root checks", () => {
       resolved: true,
       variantKey: "none",
       sourceVersionId: "version-1",
-      ruleResults: [
-        { ruleId: "skipped", matched: false },
-        { ruleId: "split", matched: true },
-      ],
+      ruleResults: [],
       errors: [],
     });
     expect(state.flags.unresolved).not.toHaveProperty("value");
@@ -186,8 +186,8 @@ describe("direct values and root checks", () => {
       key: "flagA",
       evalResult: "none",
       sourceVersionId: "version-1",
-      evalRuleResults: [false, true],
     });
+    expect(checks()[0]).not.toHaveProperty("evalRuleResults");
   });
 
   test("registers an ignored root read immediately, but diagnostics/bootstrap register none; delivery stays buffered", async () => {
@@ -195,7 +195,7 @@ describe("direct values and root checks", () => {
     const check = vi.fn();
     client.on("check", check);
     await client.initialize();
-    client.getFlagResults();
+    expect(client.getFlagResults().flagA.ruleResults).toEqual([]);
     client.getFlagsForBootstrap();
     expect(check).not.toHaveBeenCalled();
     client.getFlag("flagA");
@@ -217,6 +217,7 @@ describe("direct values and root checks", () => {
       }),
     ]);
     expect(checks()[0]).not.toHaveProperty("value");
+    expect(checks()[0]).not.toHaveProperty("evalRuleResults");
   });
 
   test("bare reads cannot return truthy objects, and mismatches do not leak payloads or fabricate selections", async () => {
