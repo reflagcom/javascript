@@ -53,10 +53,22 @@ describe("v2 evaluated cache", () => {
     expect(parseAPIFlagsResponse(flags)).toEqual(flags);
   });
 
+  test("accepts omitted rule results only in bootstrap snapshots", () => {
+    const { ruleResults: _ruleResults, ...flagA } = selectedFlag(true);
+    expect(parseAPIFlagsResponse({ flagA }, true)).toEqual({
+      flagA: { ...flagA, ruleResults: [] },
+    });
+    expect(parseAPIFlagsResponse({ flagA })).toBeUndefined();
+    expect(
+      parseAPIFlagsResponse({ flagA: { ...flagA, ruleResults: null } }, true),
+    ).toBeUndefined();
+  });
+
   test.each([
     null,
     true,
     {},
+    { ...rule, ruleId: null },
     { ...rule, ruleId: 1 },
     { ...rule, matched: undefined },
     { ...rule, matched: 1 },
@@ -72,12 +84,12 @@ describe("v2 evaluated cache", () => {
       { type: "variant", variantKey: 1 },
     ].map((destination) => ({ ...rule, destination })),
   ])("rejects malformed rule diagnostics atomically: %j", (invalidRule) => {
-    expect(
-      parseAPIFlagsResponse({
-        good: selectedFlag(true),
-        bad: { ...selectedFlag(true), ruleResults: [invalidRule] },
-      }),
-    ).toBeUndefined();
+    const flags = {
+      good: selectedFlag(true),
+      bad: { ...selectedFlag(true), ruleResults: [invalidRule] },
+    };
+    expect(parseAPIFlagsResponse(flags)).toBeUndefined();
+    expect(parseAPIFlagsResponse(flags, true)).toBeUndefined();
   });
 
   test.each([

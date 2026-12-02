@@ -183,7 +183,11 @@ export type FlagOverrides = Record<string, FlagValue | undefined>;
 export type BootstrappedState = {
   protocolVersion: 2;
   context: ReflagContext;
-  flags: Record<string, Omit<RawFlag, "value"> & { value?: RawFlag["value"] }>;
+  flags: Record<
+    string,
+    Omit<RawFlag, "value" | "ruleResults"> &
+      Partial<Pick<RawFlag, "value" | "ruleResults">>
+  >;
   flagStateVersion?: number;
 };
 
