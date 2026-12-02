@@ -179,19 +179,16 @@ const REFRESH_LIMIT_WINDOW_MS = 60 * 1000;
 
 export type FlagOverrides = Record<string, FlagValue | undefined>;
 
-type BootstrappedFlag = Omit<RawFlag, "value"> & {
-  value?: RawFlag["value"];
-};
-export type BootstrappedFlags = Record<string, BootstrappedFlag>;
-
-type BootstrappedState = {
+/** Pre-fetched evaluated state used to bootstrap the client. */
+export type BootstrappedState = {
   protocolVersion: 2;
-  flags: BootstrappedFlags;
+  context: ReflagContext;
+  flags: Record<string, Omit<RawFlag, "value"> & { value?: RawFlag["value"] }>;
   flagStateVersion?: number;
 };
 
 type FlagsClientOptions = Partial<Config> & {
-  bootstrappedState?: BootstrappedState;
+  bootstrappedState?: Omit<BootstrappedState, "context">;
   cache?: FlagCache;
   rateLimiter?: RateLimiter;
   storage?: StorageAdapter;
@@ -481,7 +478,7 @@ export class FlagsClient {
   }
 
   setFetchedFlags(
-    fetchedFlags: BootstrappedFlags,
+    fetchedFlags: BootstrappedState["flags"],
     triggerEvent = true,
     flagStateVersion?: number,
   ) {

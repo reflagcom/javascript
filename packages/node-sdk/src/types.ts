@@ -102,18 +102,17 @@ export type RawFlag = Omit<
   resolved: boolean;
 };
 export type RawFlags = Record<string, RawFlag>;
-type BootstrappedFlag = Pick<
-  RawFlag,
-  "resolved" | "variantKey" | "sourceVersionId"
-> & {
-  value?: FlagValue;
-  ruleResults: Pick<RawFlag["ruleResults"][number], "ruleId" | "matched">[];
-  errors: (EvaluationError & { source?: never })[];
-};
 export type BootstrappedFlags = {
   protocolVersion: 2;
   context: Context;
-  flags: Record<string, BootstrappedFlag>;
+  flags: Record<
+    string,
+    Pick<RawFlag, "resolved" | "variantKey" | "sourceVersionId"> & {
+      value?: FlagValue;
+      ruleResults: Pick<RawFlag["ruleResults"][number], "ruleId" | "matched">[];
+      errors: (EvaluationError & { source?: never })[];
+    }
+  >;
   flagStateVersion?: number;
 };
 export type EvaluatedFlagsAPIResponse = {

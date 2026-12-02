@@ -14,7 +14,7 @@ import {
 import * as feedbackLib from "./feedback/ui";
 import { isValidBootstrapSnapshot } from "./flag/bootstrap";
 import {
-  type BootstrappedFlags,
+  type BootstrappedState,
   CheckEvent,
   FlagsClient,
   OptInFlag,
@@ -226,15 +226,7 @@ export type ToolbarOptions =
  */
 export type FlagDefinitions = Readonly<Array<string>>;
 
-/**
- * Pre-fetched evaluated state used to bootstrap the client.
- */
-export type BootstrappedState = {
-  protocolVersion: 2;
-  context: ReflagContext;
-  flags: BootstrappedFlags;
-  flagStateVersion?: number;
-};
+export type { BootstrappedState } from "./flag/flags";
 
 /**
  * ReflagClient initialization options.
