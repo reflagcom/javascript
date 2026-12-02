@@ -108,7 +108,7 @@ export type BootstrappedFlags = {
   flags: Record<
     string,
     Pick<RawFlag, "resolved" | "variantKey" | "sourceVersionId"> & {
-      value?: FlagValue;
+      value: FlagValue;
       ruleResults: Pick<RawFlag["ruleResults"][number], "ruleId" | "matched">[];
       errors: (EvaluationError & { source?: never })[];
     }

@@ -185,6 +185,38 @@ describe("bootstrap visibility boundary", () => {
     });
   });
 
+  it("leaves flags without an evaluated value out of the snapshot", async () => {
+    const flag = definition("unresolved", false);
+    flag.rules.unshift({
+      id: "unresolved-rollout",
+      filter: { type: "constant", value: true },
+      result: Object.assign(
+        {
+          type: "percentageDistribution" as const,
+          key: "unresolved-rollout",
+          attribute: "company.id",
+          allocations: [
+            {
+              percentage: 100,
+              destination: { type: "variant" as const, variantKey: "default" },
+            },
+          ],
+        },
+        // Force evaluation to return no value despite the required catch-all.
+        { error: "Unusable rollout" },
+      ),
+    });
+    const h = harness(snapshot([flag, definition("available", null)]));
+    await h.client.initialize();
+    expect(h.client.getFlags(context)).toStrictEqual({
+      unresolved: undefined,
+      available: null,
+    });
+    expect(h.client.getFlagsForBootstrap(context).flags).toStrictEqual({
+      available: expect.objectContaining({ value: null }),
+    });
+  });
+
   it.each([undefined, null, "false", 0, {}, true])(
     "does not treat visibility %j as an explicit public declaration",
     async (secret) => {

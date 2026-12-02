@@ -516,32 +516,31 @@ export class ReflagClient {
         .filter((flag) => flag.secret === false)
         .map((flag) => flag.key),
     );
-    const publicFlags = Object.fromEntries(
-      Object.entries(flags)
-        .filter(([key]) => publicKeys.has(key))
-        .map(([key, result]) => [
-          key,
-          {
-            resolved: result.resolved,
-            ...(result.value === undefined ? {} : { value: result.value }),
-            ...(result.resolved &&
-            result.variantKey !== undefined &&
-            result.sourceVersionId !== undefined
-              ? {
-                  variantKey: result.variantKey,
-                  sourceVersionId: result.sourceVersionId,
-                }
-              : {}),
-            // v2 readers require rule IDs, even though checks only send match booleans.
-            ruleResults: result.ruleResults.map(({ ruleId, matched }) => ({
-              ruleId,
-              matched,
-            })),
-            // Dependency origins can name private flags or segments.
-            errors: result.errors.map(({ source: _source, ...error }) => error),
-          },
-        ]),
-    );
+    const publicFlags: BootstrappedFlags["flags"] = Object.create(null);
+    for (const [key, result] of Object.entries(flags)) {
+      // Omit entries without a value. Reads still use their fallback, and v2
+      // client types expect each entry to have a value property.
+      if (!publicKeys.has(key) || result.value === undefined) continue;
+      publicFlags[key] = {
+        resolved: result.resolved,
+        value: result.value,
+        ...(result.resolved &&
+        result.variantKey !== undefined &&
+        result.sourceVersionId !== undefined
+          ? {
+              variantKey: result.variantKey,
+              sourceVersionId: result.sourceVersionId,
+            }
+          : {}),
+        // Released v2 readers require the array and its rule IDs.
+        ruleResults: result.ruleResults.map(({ ruleId, matched }) => ({
+          ruleId,
+          matched,
+        })),
+        // Dependency origins can name private flags or segments.
+        errors: result.errors.map(({ source: _source, ...error }) => error),
+      };
+    }
     return {
       protocolVersion: 2,
       context: JSON.parse(
