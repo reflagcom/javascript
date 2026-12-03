@@ -118,14 +118,20 @@ export type RedisFallbackProviderOptions = {
   /**
    * Optional Redis client. When omitted, a client is created using `REDIS_URL`.
    */
-  client?: RedisFallbackClient;
+  client?: {
+    get(key: string): Promise<string | null | undefined>;
+    set(key: string, value: string): Promise<unknown>;
+  };
 
   /**
    * Optional node-redis-compatible script executor for a supplied client.
    * Without it, custom clients check the stored version with `get` before
    * `set`, but cannot prevent races between writers.
    */
-  eval?: RedisEval;
+  eval?: (
+    script: string,
+    options: { keys: string[]; arguments: string[] },
+  ) => Promise<unknown>;
 
   /**
    * Prefix for generated per-environment keys.
@@ -134,16 +140,6 @@ export type RedisFallbackProviderOptions = {
    */
   keyPrefix?: string;
 };
-
-type RedisFallbackClient = {
-  get(key: string): Promise<string | null | undefined>;
-  set(key: string, value: string): Promise<unknown>;
-};
-
-type RedisEval = (
-  script: string,
-  options: { keys: string[]; arguments: string[] },
-) => Promise<unknown>;
 
 // Keep the comparison and write together on the server. An unversioned
 // snapshot must not replace a versioned one.
@@ -571,11 +567,7 @@ export function createRedisFallbackProvider({
   keyPrefix,
 }: RedisFallbackProviderOptions = {}): FlagsFallbackProvider {
   let defaultClient:
-    | (RedisFallbackClient & {
-        eval: RedisEval;
-        connect(): Promise<unknown>;
-        isOpen: boolean;
-      })
+    | ReturnType<typeof import("@redis/client").createClient>
     | undefined;
   let connectPromise: Promise<unknown> | undefined;
 
