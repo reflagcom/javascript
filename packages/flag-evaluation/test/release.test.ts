@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import { intersects, satisfies } from "semver";
 import { describe, expect, it } from "vitest";
 
 import * as legacy from "@reflag/flag-evaluation-v1";
@@ -30,9 +31,12 @@ describe("v1/v2 release isolation", () => {
   });
 
   it("moves the OpenFeature provider onto workspace Node SDK v2", () => {
-    expect(openfeature.dependencies["@reflag/node-sdk"]).toBe(
-      `^${nodeSdk.version}`,
-    );
+    const range = openfeature.dependencies["@reflag/node-sdk"];
+    expect(
+      satisfies(nodeSdk.version, range),
+      `${range} must include workspace Node SDK ${nodeSdk.version}`,
+    ).toBe(true);
+    expect(intersects(range, "^1.0.0"), `${range} must exclude v1`).toBe(false);
     expect(openfeature.dependencies).not.toHaveProperty("@reflag/node-sdk-v1");
     expect(
       require.resolve("@reflag/node-sdk/package.json", {

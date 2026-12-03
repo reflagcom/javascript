@@ -1,5 +1,11 @@
 # @reflag/cli
 
+## 2.0.1
+
+### Patch Changes
+
+- 428f0d1: Correct the MCP section of the README: the CLI writes the Reflag MCP URL directly (no mcp-remote), `--editor` accepts `cursor` or `vscode`, and Claude Code setup is shown first.
+
 ## 2.0.0
 
 ### Major Changes
