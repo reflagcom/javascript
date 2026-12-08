@@ -19,6 +19,7 @@
   },
   "resolutions": {
     "glob@npm:^10.2.2": "npm:14.0.6",
+    "tar@npm:^7.4.3": "npm:8.1.5",
     "ws@npm:8.21.0": "npm:8.23.1"
   },
   "packageManager": "yarn@4.10.3"
