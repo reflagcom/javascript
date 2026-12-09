@@ -125,6 +125,7 @@ export type RedisFallbackProviderOptions = {
 
   /**
    * Optional node-redis-compatible script executor for a supplied client.
+   * Return the Redis script result so the provider can retry write conflicts.
    * Without it, custom clients check the stored version with `get` before
    * `set`, but cannot prevent races between writers.
    */
@@ -141,20 +142,11 @@ export type RedisFallbackProviderOptions = {
   keyPrefix?: string;
 };
 
-// Keep the comparison and write together on the server. An unversioned
-// snapshot must not replace a versioned one.
-const saveRedisSnapshot = `
-local current = redis.call('GET', KEYS[1])
-if current then
-    local ok, snapshot = pcall(cjson.decode, current)
-    if ok and type(snapshot) == 'table' and snapshot.version == 2 then
-        local version = snapshot.flagStateVersion
-        if type(version) == 'number' and version >= 0
-            and version <= 9007199254740991 and version % 1 == 0
-            and version > tonumber(ARGV[2]) then
-            return 0
-        end
-    end
+// Validate the envelope in Node. Redis only writes if the exact value we
+// validated is still stored. A missing ARGV[2] means we read an absent key.
+const compareAndSetRedisSnapshot = `
+if redis.call('GET', KEYS[1]) ~= (ARGV[2] or false) then
+    return 0
 end
 redis.call('SET', KEYS[1], ARGV[1])
 return 1
@@ -240,6 +232,15 @@ async function readBodyAsString(body: unknown) {
 function parseSnapshot(raw: string) {
   const parsed = JSON.parse(raw);
   return isFlagsFallbackSnapshot(parsed) ? parsed : undefined;
+}
+
+function storedSnapshotVersion(raw: string | undefined) {
+  try {
+    return (raw ? parseSnapshot(raw)?.flagStateVersion : undefined) ?? -1;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return -1; // A corrupt snapshot must not block recovery.
+  }
 }
 
 function isNotFoundError(error: any) {
@@ -591,6 +592,12 @@ export function createRedisFallbackProvider({
     return defaultClient;
   };
 
+  const getWriter = async () => {
+    if (client) return { redis: client, evaluate };
+    const redis = await getDefaultClient();
+    return { redis, evaluate: redis.eval.bind(redis) };
+  };
+
   return {
     async load(context) {
       const redis = client ?? (await getDefaultClient());
@@ -607,27 +614,30 @@ export function createRedisFallbackProvider({
       const payload = JSON.stringify(snapshot);
       const version = snapshot.flagStateVersion ?? -1;
 
-      if (client && !evaluate) {
-        // Preserve the get/set client API. This check is best effort, not atomic.
-        const raw = await client.get(key);
-        let current: FlagsFallbackSnapshot | undefined;
-        try {
-          current = raw ? parseSnapshot(raw) : undefined;
-        } catch (error) {
-          if (!(error instanceof SyntaxError)) throw error;
-        }
-        if (version >= (current?.flagStateVersion ?? -1)) {
-          await client.set(key, payload);
-        }
-        return;
-      }
+      const { redis, evaluate: runScript } = await getWriter();
 
-      const options = { keys: [key], arguments: [payload, String(version)] };
-      if (client && evaluate) {
-        await evaluate(saveRedisSnapshot, options);
-      } else {
-        const redis = await getDefaultClient();
-        await redis.eval(saveRedisSnapshot, options);
+      for (let attempt = 0; ; attempt++) {
+        const raw = (await redis.get(key)) ?? undefined;
+        if (version < storedSnapshotVersion(raw)) return;
+
+        if (!runScript) {
+          // Preserve the get/set client API. This check is best effort, not atomic.
+          await redis.set(key, payload);
+          return;
+        }
+
+        const result = await runScript(compareAndSetRedisSnapshot, {
+          keys: [key],
+          arguments: raw === undefined ? [payload] : [payload, raw],
+        });
+        if (result === 1) return;
+        if (result !== 0) {
+          throw new Error("Unexpected Redis fallback script result");
+        }
+        if (attempt >= 9) {
+          throw new Error("Redis fallback snapshot kept changing during save");
+        }
+        await delay(5);
       }
     },
   };

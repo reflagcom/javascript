@@ -311,8 +311,10 @@ The built-in Redis provider creates a Redis client automatically when omitted an
 
 Without a `keyPrefix` set, it will default to the key `reflag:flags-fallback:v2:<secretKeyHash.slice(0, 16)>`. When you provide a custom `keyPrefix`, any trailing `:` is trimmed before `:v2:` and the hash suffix are appended.
 
-The SDK-created Redis client uses a Lua script to check the stored `flagStateVersion`
-and write in one operation. This requires `EVAL`, `GET`, and `SET` permissions.
+The SDK reads and validates the stored snapshot before comparing `flagStateVersion`.
+The SDK-created Redis client uses a Lua script to write only if the stored value is
+still the one it read, and retries if another writer changed it. This requires `EVAL`,
+`GET`, and `SET` permissions.
 
 Custom `get`/`set` clients still work. They check the stored version before writing,
 but another writer can update the key between those two commands. To make saves
