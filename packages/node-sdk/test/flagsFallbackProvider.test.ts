@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 
@@ -56,6 +56,38 @@ describe("flagsFallbackProvider", () => {
     expect(
       JSON.parse(await readFile(path.join(tempDir, filename), "utf8")),
     ).toEqual(snapshot);
+    await expect(provider.load(context)).resolves.toEqual(snapshot);
+  });
+  it("keeps the highest file version across concurrent providers", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "reflag-node-sdk-"));
+    const options = { directory: tempDir };
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        fallbackProviders.file(options).save(context, {
+          ...snapshot,
+          flagStateVersion: 10 - i,
+        }),
+      ),
+    );
+    const provider = fallbackProviders.file(options);
+    const latest = { ...snapshot, flagStateVersion: 10 };
+    await provider.save(context, {
+      ...snapshot,
+      savedAt: "2026-03-10T00:00:00Z",
+    });
+    await provider.save(context, { ...snapshot, flagStateVersion: undefined });
+    await expect(provider.load(context)).resolves.toEqual(latest);
+
+    const refreshed = { ...latest, savedAt: "2026-03-10T00:00:00Z" };
+    await provider.save(context, refreshed);
+    await expect(provider.load(context)).resolves.toEqual(refreshed);
+    await expect(readdir(tempDir)).resolves.toEqual([filename]);
+  });
+  it("replaces a corrupt file snapshot", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "reflag-node-sdk-"));
+    await writeFile(path.join(tempDir, filename), "{broken");
+    const provider = fallbackProviders.file({ directory: tempDir });
+    await provider.save(context, snapshot);
     await expect(provider.load(context)).resolves.toEqual(snapshot);
   });
   it.each([
@@ -181,7 +213,9 @@ describe("flagsFallbackProvider", () => {
   });
   it("loads Redis snapshots in a versioned namespace", async () => {
     const get = vi.fn(async () => JSON.stringify(snapshot));
-    const provider = fallbackProviders.redis({ client: { get, set: vi.fn() } });
+    const provider = fallbackProviders.redis({
+      client: { get, set: vi.fn() },
+    });
     await expect(provider.load(context)).resolves.toEqual(snapshot);
     expect(get).toHaveBeenCalledWith(
       `reflag:flags-fallback:v2:${context.secretKeyHash.slice(0, 16)}`,
@@ -194,18 +228,135 @@ describe("flagsFallbackProvider", () => {
         .load(context),
     ).resolves.toBeUndefined();
   });
-  it("trims Redis prefixes and saves versioned keys", async () => {
+  it("keeps get/set-only custom Redis clients working", async () => {
+    const key = `reflag:flags-fallback:v2:${context.secretKeyHash.slice(0, 16)}`;
+    const get = vi.fn<() => Promise<string | null>>().mockResolvedValue(null);
+    const set = vi.fn();
+    const provider = fallbackProviders.redis({ client: { get, set } });
+    await provider.save(context, snapshot);
+    expect(set).toHaveBeenCalledExactlyOnceWith(key, JSON.stringify(snapshot));
+
+    get.mockResolvedValue(JSON.stringify({ ...snapshot, flagStateVersion: 2 }));
+    await provider.save(context, snapshot);
+    await provider.save(context, { ...snapshot, flagStateVersion: undefined });
+    expect(set).toHaveBeenCalledTimes(1);
+
+    get.mockResolvedValue("{corrupt");
+    await provider.save(context, snapshot);
+    expect(set).toHaveBeenCalledTimes(2);
+  });
+  it("does not assume a custom client's eval uses the node-redis signature", async () => {
+    const client = {
+      get: vi.fn(async () => null),
+      set: vi.fn(),
+      eval: vi.fn(),
+    };
+    await fallbackProviders.redis({ client }).save(context, snapshot);
+    expect(client.set).toHaveBeenCalledTimes(1);
+    expect(client.eval).not.toHaveBeenCalled();
+  });
+  it("uses atomic compare-and-set with a custom script executor", async () => {
+    const key = `reflag:flags-fallback:v2:${context.secretKeyHash.slice(0, 16)}`;
+    const evaluate = vi.fn(async () => 1);
+    const get = vi.fn(async () => null);
     const set = vi.fn();
     await fallbackProviders
       .redis({
-        client: { get: vi.fn(), set },
+        client: { get, set },
+        eval: evaluate,
         keyPrefix: "reflag:flags-fallback:::",
       })
       .save(context, snapshot);
-    expect(set).toHaveBeenCalledWith(
-      `reflag:flags-fallback:v2:${context.secretKeyHash.slice(0, 16)}`,
-      JSON.stringify(snapshot),
-    );
+    expect(get).toHaveBeenCalledExactlyOnceWith(key);
+    expect(set).not.toHaveBeenCalled();
+    expect(evaluate).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      keys: [key],
+      arguments: [JSON.stringify(snapshot)],
+    });
+  });
+  it.each([
+    [
+      "missing segments",
+      JSON.stringify({
+        ...snapshot,
+        segments: undefined,
+        flagStateVersion: 100,
+      }),
+    ],
+    [
+      "flags object",
+      JSON.stringify({ ...snapshot, flags: {}, flagStateVersion: 100 }),
+    ],
+    [
+      "invalid timestamp",
+      JSON.stringify({
+        ...snapshot,
+        savedAt: "not a date",
+        flagStateVersion: 100,
+      }),
+    ],
+    [
+      "unsupported source",
+      JSON.stringify({ ...snapshot, source: "remote", flagStateVersion: 100 }),
+    ],
+    ["malformed JSON", "{corrupt"],
+    ["empty string", ""],
+  ])(
+    "uses compare-and-set to repair an invalid snapshot (%s)",
+    async (_reason, raw) => {
+      const key = `reflag:flags-fallback:v2:${context.secretKeyHash.slice(0, 16)}`;
+      const evaluate = vi.fn(async () => 1);
+      const provider = fallbackProviders.redis({
+        client: { get: vi.fn(async () => raw), set: vi.fn() },
+        eval: evaluate,
+      });
+      await provider.save(context, snapshot);
+      expect(evaluate).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+        keys: [key],
+        arguments: [JSON.stringify(snapshot), raw],
+      });
+    },
+  );
+  it("rechecks the version when another Redis writer wins a race", async () => {
+    const invalid = JSON.stringify({
+      ...snapshot,
+      segments: undefined,
+      flagStateVersion: 100,
+    });
+    const newer = JSON.stringify({ ...snapshot, flagStateVersion: 2 });
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(invalid)
+      .mockResolvedValueOnce(newer);
+    const set = vi.fn();
+    const evaluate = vi.fn(async () => 0);
+    const provider = fallbackProviders.redis({
+      client: { get, set },
+      eval: evaluate,
+    });
+    await provider.save(context, snapshot);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(evaluate).toHaveBeenCalledTimes(1);
+    expect(set).not.toHaveBeenCalled();
+  });
+  it("retries compare-and-set with the value it reread after a conflict", async () => {
+    const key = `reflag:flags-fallback:v2:${context.secretKeyHash.slice(0, 16)}`;
+    const changed = JSON.stringify({ ...snapshot, flagStateVersion: 0 });
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(changed);
+    const evaluate = vi.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    const provider = fallbackProviders.redis({
+      client: { get, set: vi.fn() },
+      eval: evaluate,
+    });
+    await provider.save(context, snapshot);
+    expect(evaluate).toHaveBeenCalledTimes(2);
+    expect(evaluate).toHaveBeenLastCalledWith(expect.any(String), {
+      keys: [key],
+      arguments: [JSON.stringify(snapshot), changed],
+    });
   });
   it("requires REDIS_URL when no Redis client is provided", async () => {
     const previous = process.env.REDIS_URL;
