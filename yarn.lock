@@ -5461,7 +5461,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@reflag/node-sdk@npm:2.0.1, @reflag/node-sdk@npm:^2.0.0, @reflag/node-sdk@workspace:*, @reflag/node-sdk@workspace:^, @reflag/node-sdk@workspace:packages/node-sdk":
+"@reflag/node-sdk@npm:2.0.2, @reflag/node-sdk@npm:^2.0.0, @reflag/node-sdk@workspace:*, @reflag/node-sdk@workspace:^, @reflag/node-sdk@workspace:packages/node-sdk":
   version: 0.0.0-use.local
   resolution: "@reflag/node-sdk@workspace:packages/node-sdk"
   dependencies:
@@ -5528,7 +5528,7 @@ __metadata:
   resolution: "@reflag/react-native-sdk@workspace:packages/react-native-sdk"
   dependencies:
     "@react-native-async-storage/async-storage": "npm:^2.2.0"
-    "@reflag/node-sdk": "npm:2.0.1"
+    "@reflag/node-sdk": "npm:2.0.2"
     "@reflag/react-sdk": "npm:^2.1.0"
     "@reflag/tsconfig": "npm:^0.0.2"
     "@types/node": "npm:^22.12.0"
