@@ -316,17 +316,6 @@ The SDK-created Redis client uses a Lua script to write only if the stored value
 still the one it read, and retries if another writer changed it. This requires `EVAL`,
 `GET`, and `SET` permissions.
 
-Custom `get`/`set` clients still work. They check the stored version before writing,
-but another writer can update the key between those two commands. To make saves
-atomic with a custom client, provide the `eval` option. For example, with node-redis:
-
-```typescript
-fallbackProviders.redis({
-  client,
-  eval: (script, options) => client.eval(script, options),
-});
-```
-
 ```typescript
 import { ReflagClient, fallbackProviders } from "@reflag/node-sdk";
 
@@ -336,6 +325,23 @@ const client = new ReflagClient({
 });
 
 await client.initialize();
+```
+
+If you pass an existing Redis client without an `eval` adapter, the provider uses
+`get` and `set`. It checks the stored version before writing, but another writer can
+update the key between those two commands. To make saves atomic, pass an `eval`
+adapter that returns the script result. For example, ioredis takes the key count,
+followed by the keys and arguments:
+
+```typescript
+import { fallbackProviders } from "@reflag/node-sdk";
+
+// ioredisClient is your existing ioredis connection.
+const flagsFallbackProvider = fallbackProviders.redis({
+  client: ioredisClient,
+  eval: (script, { keys, arguments: args }) =>
+    ioredisClient.eval(script, keys.length, ...keys, ...args),
+});
 ```
 
 ##### S3 provider
