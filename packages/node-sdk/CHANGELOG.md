@@ -1,5 +1,14 @@
 # @reflag/node-sdk
 
+## 2.0.2
+
+### Patch Changes
+
+- 134b9b5: Show how to reuse an ioredis client for atomic fallback snapshot writes. The default Redis setup needs no adapter.
+- 37ca1e9: Prevent older flag snapshots from replacing newer ones in the file and built-in Redis fallback providers.
+
+  The SDK-created Redis client writes atomically and can replace invalid stored snapshots. It needs `EVAL`, `GET`, and `SET` permissions. Existing custom clients with `get` and `set` still work. Supply the `eval` option to make writes atomic with a custom client.
+
 ## 2.0.1
 
 ### Patch Changes
