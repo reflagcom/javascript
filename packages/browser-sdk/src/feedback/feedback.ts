@@ -264,14 +264,11 @@ export async function feedback(
 }
 
 /** An update can acknowledge the score without returning a new ID. */
-export async function readScoreResponse(
-  response: Response | undefined,
-  previousId?: string,
-) {
+export async function readScoreResponse(response: Response | undefined) {
   if (!response?.ok) throw new Error(FEEDBACK_SUBMIT_ERROR);
   const body = (await response.text()).trim();
   const result = body ? JSON.parse(body) : undefined;
-  return { feedbackId: result?.feedbackId ?? previousId };
+  return { feedbackId: result?.feedbackId };
 }
 
 export class AutoFeedback {
@@ -416,13 +413,13 @@ export class AutoFeedback {
 
     const handlers: FeedbackPromptHandlerCallbacks = {
       reply: replyCallback,
-      openFeedbackForm: (options) => {
+      openFeedbackForm: (options = {}) => {
         feedbackLib.openFeedbackForm({
           key: message.featureId,
           title: message.question,
           onScoreSubmit: async (data) => {
             const res = await submitReply(data, data.feedbackId);
-            return readScoreResponse(res, data.feedbackId);
+            return readScoreResponse(res);
           },
           onSubmit: async (data) => {
             const res = await submitReply(data, data.feedbackId);
@@ -432,6 +429,7 @@ export class AutoFeedback {
           position: this.position,
           translations: this.feedbackTranslations,
           ...options,
+          onAfterSubmit: options.onAfterSubmit?.bind(options),
         });
       },
     };

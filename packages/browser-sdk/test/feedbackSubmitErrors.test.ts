@@ -1,76 +1,133 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import { ReflagClient } from "../src/client";
-import { AutoFeedback, readScoreResponse } from "../src/feedback/feedback";
+import { AutoFeedback } from "../src/feedback/feedback";
 import * as feedbackUi from "../src/feedback/ui";
-import { withFeedbackSubmissionCallback } from "../src/feedback/ui/withFeedbackSubmissionCallback";
+import { createFeedbackSubmissionHandlers } from "../src/feedback/ui/createFeedbackSubmissionHandlers";
 import { HttpClient } from "../src/httpClient";
+import { deferred } from "./deferred";
 import { testLogger } from "./testLogger";
 
 const data = { question: "How was it?", score: 4, comment: "Useful!" };
 
 afterEach(() => vi.restoreAllMocks());
 
-test.each([undefined, "123"])(
-  "an empty HTTP 200 acknowledges a score with previous ID %s",
-  async (previousId) => {
-    await expect(
-      readScoreResponse(new Response(""), previousId),
-    ).resolves.toEqual({
-      feedbackId: previousId,
+async function openTestForm(source: "manual" | "automated" | "offline") {
+  const open = vi
+    .spyOn(feedbackUi, "openFeedbackForm")
+    .mockImplementation(() => undefined);
+  const onAfterSubmit = vi.fn();
+  // Methods on a class prototype must retain the caller's options as `this`.
+  const options = Object.create({ onAfterSubmit });
+  options.flagKey = "flag";
+  if (source === "automated") {
+    const auto = new AutoFeedback(
+      "https://front.reflag.com",
+      testLogger,
+      new HttpClient("test-key"),
+      (_prompt, handlers) => handlers.openFeedbackForm(options),
+      "user",
+    );
+    await auto.triggerFeedbackPrompt(
+      "user",
+      {
+        question: data.question,
+        promptId: "prompt",
+        featureId: "feature",
+        showAfter: new Date(),
+        showBefore: new Date(Date.now() + 60000),
+      },
+      vi.fn(),
+    );
+  } else {
+    const client = new ReflagClient({
+      publishableKey: "test-key",
+      user: { id: "user" },
+      offline: source === "offline",
+      logger: testLogger,
     });
-  },
-);
+    client.requestFeedback(options);
+    await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+  }
+  const setScoreState = vi.fn();
+  const form = createFeedbackSubmissionHandlers(
+    open.mock.calls[0]![0],
+    setScoreState,
+  );
+  return { form, onAfterSubmit, options, setScoreState };
+}
 
 test.each(["manual", "automated"] as const)(
   "%s feedback rejects a failed Send without notifying, then allows retry",
   async (source) => {
-    const open = vi
-      .spyOn(feedbackUi, "openFeedbackForm")
-      .mockImplementation(() => undefined);
-    const onAfterSubmit = vi.fn();
     const post = vi
       .spyOn(HttpClient.prototype, "post")
       .mockImplementation(async () => Response.json({ success: true }));
-
-    if (source === "manual") {
-      const client = new ReflagClient({
-        publishableKey: "test-key",
-        user: { id: "user" },
-        logger: testLogger,
-      });
-      client.requestFeedback({ flagKey: "flag", onAfterSubmit });
-      await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
-    } else {
-      const auto = new AutoFeedback(
-        "https://front.reflag.com",
-        testLogger,
-        new HttpClient("test-key"),
-        (_prompt, handlers) => handlers.openFeedbackForm({ onAfterSubmit }),
-        "user",
-      );
-      await auto.triggerFeedbackPrompt(
-        "user",
-        {
-          question: data.question,
-          promptId: "prompt",
-          featureId: "feature",
-          showAfter: new Date(),
-          showBefore: new Date(Date.now() + 60000),
-        },
-        vi.fn(),
-      );
-    }
-
-    const { onSubmit } = withFeedbackSubmissionCallback(open.mock.calls[0]![0]);
+    const { form, onAfterSubmit, options } = await openTestForm(source);
     post.mockResolvedValueOnce(
       Response.json({ message: "Unavailable" }, { status: 500 }),
     );
-    await expect(onSubmit(data)).rejects.toThrow("Couldn't submit feedback");
+    await expect(form.onSubmit(data)).rejects.toThrow(
+      "Couldn't submit feedback",
+    );
     expect(onAfterSubmit).not.toHaveBeenCalled();
 
-    await onSubmit(data);
+    await form.onSubmit(data);
     expect(onAfterSubmit).toHaveBeenCalledExactlyOnceWith(data);
+    expect(onAfterSubmit.mock.contexts[0]).toBe(options);
+  },
+);
+
+test.each([undefined, "123"])(
+  "an empty HTTP 200 acknowledges a score with previous ID %s",
+  async (previousId) => {
+    const post = vi.spyOn(HttpClient.prototype, "post");
+    const { form, onAfterSubmit } = await openTestForm("manual");
+    if (previousId) {
+      post.mockResolvedValueOnce(Response.json({ feedbackId: previousId }));
+      await form.onScoreSubmit({ question: data.question, score: 2 });
+    }
+    post.mockResolvedValueOnce(new Response(""));
+    await form.onScoreSubmit({ question: data.question, score: 4 });
+    form.onClose();
+    expect(onAfterSubmit).toHaveBeenCalledExactlyOnceWith({
+      ...data,
+      feedbackId: previousId,
+      comment: "",
+    });
+  },
+);
+
+test.each(["Send", "close"])(
+  "%s uses the latest rating and the ID from an overlapping earlier save",
+  async (action) => {
+    const first = deferred<Response>();
+    const post = vi
+      .spyOn(HttpClient.prototype, "post")
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValueOnce(new Response(""))
+      .mockResolvedValueOnce(Response.json({ success: true }));
+    const { form, onAfterSubmit, setScoreState } = await openTestForm("manual");
+    const pending = form.onScoreSubmit({ question: data.question, score: 2 });
+    await form.onScoreSubmit({ question: data.question, score: 4 });
+    expect(setScoreState).toHaveBeenLastCalledWith("submitting");
+    if (action === "close") form.onClose();
+    expect(onAfterSubmit).not.toHaveBeenCalled();
+    first.resolve(Response.json({ feedbackId: "123" }));
+    await pending;
+    if (action === "Send") {
+      expect(setScoreState).toHaveBeenLastCalledWith("submitted");
+      await form.onSubmit(data);
+      expect(post.mock.calls[2]![0].body).toMatchObject({
+        feedbackId: "123",
+        score: 4,
+      });
+    }
+    expect(onAfterSubmit).toHaveBeenCalledExactlyOnceWith({
+      ...data,
+      feedbackId: "123",
+      comment: action === "Send" ? data.comment : "",
+    });
   },
 );
 
@@ -85,16 +142,19 @@ test.each(["Send", "close"])(
       throw error;
     });
     const onClose = vi.fn();
-    const form = withFeedbackSubmissionCallback({
-      key: "flag",
-      onSubmit: vi.fn(),
-      onScoreSubmit: async () => ({ feedbackId: "123" }),
-      onAfterSubmit,
-      onClose,
-    });
-    await form.onScoreSubmit!(data);
+    const form = createFeedbackSubmissionHandlers(
+      {
+        key: "flag",
+        onSubmit: vi.fn(),
+        onScoreSubmit: async () => ({ feedbackId: "123" }),
+        onAfterSubmit,
+        onClose,
+      },
+      vi.fn(),
+    );
+    await form.onScoreSubmit(data);
     if (action === "Send") await form.onSubmit(data);
-    form.onClose!();
+    form.onClose();
 
     expect(onAfterSubmit).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledOnce();
@@ -106,22 +166,9 @@ test.each(["Send", "close"])(
 );
 
 test("offline Send still notifies without making a request", async () => {
-  const open = vi
-    .spyOn(feedbackUi, "openFeedbackForm")
-    .mockImplementation(() => undefined);
   const post = vi.spyOn(HttpClient.prototype, "post");
-  const onAfterSubmit = vi.fn();
-  const client = new ReflagClient({
-    publishableKey: "test-key",
-    user: { id: "user" },
-    offline: true,
-    logger: testLogger,
-  });
-  client.requestFeedback({ flagKey: "flag", onAfterSubmit });
-  await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
-
-  const { onSubmit } = withFeedbackSubmissionCallback(open.mock.calls[0]![0]);
-  await onSubmit(data);
+  const { form, onAfterSubmit } = await openTestForm("offline");
+  await form.onSubmit(data);
   expect(post).not.toHaveBeenCalled();
   expect(onAfterSubmit).toHaveBeenCalledExactlyOnceWith(data);
 });

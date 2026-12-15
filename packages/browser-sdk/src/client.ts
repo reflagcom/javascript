@@ -1110,12 +1110,12 @@ export class ReflagClient {
         openWithCommentVisible: options.openWithCommentVisible,
         onClose: options.onClose,
         onDismiss: options.onDismiss,
-        onAfterSubmit: options.onAfterSubmit,
+        onAfterSubmit: options.onAfterSubmit?.bind(options),
         onScoreSubmit: this.config.offline
           ? undefined
           : async (data) => {
               const res = await this.feedback({ ...feedbackData, ...data });
-              return readScoreResponse(res, data.feedbackId);
+              return readScoreResponse(res);
             },
         onSubmit: async (data) => {
           const res = await this.feedback({
