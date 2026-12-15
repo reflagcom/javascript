@@ -416,13 +416,16 @@ export class AutoFeedback {
     const handlers: FeedbackPromptHandlerCallbacks = {
       reply: replyCallback,
       openFeedbackForm: (options = {}) => {
+        const { onScoreSubmit, ...formOptions } = options;
         feedbackLib.openFeedbackForm({
           key: message.featureId,
           title: message.question,
-          onScoreSubmit: async (data) => {
-            const res = await submitReply(data);
-            return readScoreResponse(res);
-          },
+          // Passing handlers.reply directly uses the normal form transport,
+          // including its support for empty score acknowledgements.
+          onScoreSubmit:
+            onScoreSubmit && onScoreSubmit !== replyCallback
+              ? onScoreSubmit
+              : async (data) => readScoreResponse(await submitReply(data)),
           onSubmit: async (data) => {
             const res = await submitReply(data);
             if (!res?.ok) throw new Error(FEEDBACK_SUBMIT_ERROR);
@@ -430,7 +433,7 @@ export class AutoFeedback {
           onDismiss: () => replyCallback(null),
           position: this.position,
           translations: this.feedbackTranslations,
-          ...options,
+          ...formOptions,
           onAfterSubmit: options.onAfterSubmit?.bind(options),
         });
       },

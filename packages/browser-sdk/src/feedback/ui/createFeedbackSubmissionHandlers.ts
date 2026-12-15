@@ -12,7 +12,7 @@ export function createFeedbackSubmissionHandlers(
 ) {
   let closed = false;
   let notified = false;
-  let pendingScores = 0;
+  const pendingScores = new Set<number>();
   let pendingSends = 0;
   let latestRequest = 0;
   let latestSaved = 0;
@@ -32,7 +32,7 @@ export function createFeedbackSubmissionHandlers(
   };
 
   const notifyOnClose = () => {
-    if (closed && !pendingScores && !pendingSends && savedScore) {
+    if (closed && !pendingScores.size && !pendingSends && savedScore) {
       void notify({ ...savedScore, feedbackId, comment: "" });
     }
   };
@@ -41,7 +41,7 @@ export function createFeedbackSubmissionHandlers(
     async onScoreSubmit(data: FeedbackScoreSubmission) {
       if (!options.onScoreSubmit) return;
       const request = ++latestRequest;
-      pendingScores++;
+      pendingScores.add(request);
       setScoreState("submitting");
       try {
         const sentId = feedbackId;
@@ -66,9 +66,10 @@ export function createFeedbackSubmissionHandlers(
       } catch (error) {
         if (request === latestRequest) throw error;
       } finally {
-        pendingScores--;
-        // Keep Send disabled while an earlier save can still supply its ID.
-        if (!closed && (!pendingScores || latestId === latestRequest)) {
+        pendingScores.delete(request);
+        // Only wait to enable Send if a pending save can still change its ID.
+        const waitingForId = [...pendingScores].some((id) => id > latestId);
+        if (!closed && !waitingForId) {
           setScoreState(latestSaved === latestRequest ? "submitted" : "idle");
         }
         notifyOnClose();

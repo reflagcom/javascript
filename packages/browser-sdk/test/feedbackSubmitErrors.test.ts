@@ -4,6 +4,7 @@ import { ReflagClient } from "../src/client";
 import { AutoFeedback } from "../src/feedback/feedback";
 import * as feedbackUi from "../src/feedback/ui";
 import { createFeedbackSubmissionHandlers } from "../src/feedback/ui/createFeedbackSubmissionHandlers";
+import type { FeedbackScoreSubmission } from "../src/feedback/ui/types";
 import { HttpClient } from "../src/httpClient";
 import { deferred } from "./deferred";
 import { testLogger } from "./testLogger";
@@ -13,7 +14,7 @@ const data = { question: "How was it?", score: 4, comment: "Useful!" };
 afterEach(() => vi.restoreAllMocks());
 
 async function openTestForm(
-  source: "manual" | "automated" | "offline" | "override",
+  source: "manual" | "automated" | "offline" | "override" | "direct",
 ) {
   const open = vi
     .spyOn(feedbackUi, "openFeedbackForm")
@@ -22,13 +23,16 @@ async function openTestForm(
   // Methods on a class prototype must retain the caller's options as `this`.
   const options = Object.create({ onAfterSubmit });
   options.flagKey = "flag";
-  if (source === "automated" || source === "override") {
+  if (source !== "manual" && source !== "offline") {
     const auto = new AutoFeedback(
       "https://front.reflag.com",
       testLogger,
       new HttpClient("test-key"),
       (_prompt, handlers) => {
-        if (source === "override") options.onScoreSubmit = handlers.reply;
+        if (source === "direct") options.onScoreSubmit = handlers.reply;
+        if (source === "override")
+          options.onScoreSubmit = (score: FeedbackScoreSubmission) =>
+            handlers.reply(score);
         handlers.openFeedbackForm(options);
       },
       "user",
@@ -80,6 +84,23 @@ test.each(["manual", "automated"] as const)(
     await form.onSubmit(data);
     expect(onAfterSubmit).toHaveBeenCalledExactlyOnceWith(data);
     expect(onAfterSubmit.mock.contexts[0]).toBe(options);
+  },
+);
+
+test.each([200, 204])(
+  "a direct handlers.reply override accepts an empty initial HTTP %i response",
+  async (status) => {
+    const post = vi
+      .spyOn(HttpClient.prototype, "post")
+      .mockResolvedValue(new Response());
+    const { form, onAfterSubmit } = await openTestForm("direct");
+    post.mockResolvedValueOnce(new Response(null, { status }));
+    await form.onScoreSubmit({ question: data.question, score: 4 });
+    form.onClose();
+    expect(onAfterSubmit).toHaveBeenCalledExactlyOnceWith({
+      ...data,
+      comment: "",
+    });
   },
 );
 
@@ -145,16 +166,22 @@ test.each([undefined, "123"])(
   },
 );
 
-test.each(["Send", "close"])(
-  "%s uses the latest rating and the ID from an overlapping earlier save",
-  async (action) => {
+test.each([
+  ["manual", "Send"],
+  ["manual", "close"],
+  ["direct", "close"],
+] as const)(
+  "%s %s uses the latest rating and the ID from an overlapping earlier save",
+  async (source, action) => {
     const first = deferred<Response>();
     const post = vi
       .spyOn(HttpClient.prototype, "post")
+      .mockResolvedValue(new Response());
+    const { form, onAfterSubmit, setScoreState } = await openTestForm(source);
+    post
       .mockImplementationOnce(() => first.promise)
       .mockResolvedValueOnce(new Response(""))
       .mockResolvedValueOnce(Response.json({ success: true }));
-    const { form, onAfterSubmit, setScoreState } = await openTestForm("manual");
     const pending = form.onScoreSubmit({ question: data.question, score: 2 });
     await form.onScoreSubmit({ question: data.question, score: 4 });
     expect(setScoreState).toHaveBeenLastCalledWith("submitting");
@@ -177,6 +204,30 @@ test.each(["Send", "close"])(
     });
   },
 );
+
+test("a superseded pending save does not block retry but close still waits for it", async () => {
+  const first = deferred<Response>();
+  vi.spyOn(HttpClient.prototype, "post")
+    .mockImplementationOnce(() => first.promise)
+    .mockResolvedValueOnce(Response.json({ feedbackId: "A" }))
+    .mockResolvedValueOnce(new Response(null, { status: 500 }));
+  const { form, onAfterSubmit, setScoreState } = await openTestForm("manual");
+  const pending = form.onScoreSubmit({ question: data.question, score: 2 });
+  await form.onScoreSubmit({ question: data.question, score: 4 });
+  await expect(
+    form.onScoreSubmit({ question: data.question, score: 3 }),
+  ).rejects.toThrow();
+  expect(setScoreState).toHaveBeenLastCalledWith("idle");
+  form.onClose();
+  expect(onAfterSubmit).not.toHaveBeenCalled();
+  first.resolve(Response.json({ feedbackId: "B" }));
+  await pending;
+  expect(onAfterSubmit).toHaveBeenCalledExactlyOnceWith({
+    ...data,
+    feedbackId: "A",
+    comment: "",
+  });
+});
 
 test.each(["Send", "close"])(
   "%s keeps the ID used by an acknowledged update when an older save finishes last",
