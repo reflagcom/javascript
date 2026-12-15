@@ -12,17 +12,22 @@ export function withFeedbackSubmissionCallback(
   let pendingSubmissions = 0;
   let scoreSubmission = 0;
   let savedScoreSubmission = 0;
-  let feedback: FeedbackSubmission | undefined;
+  let savedScore: FeedbackSubmission | undefined;
 
-  const notify = () => {
-    if (notified || !feedback) return;
-    // Set this before calling user code, including callbacks that throw or close the form.
+  const notify = async (data: FeedbackSubmission) => {
+    if (notified) return;
     notified = true;
-    onAfterSubmit(feedback);
+    try {
+      await onAfterSubmit(data);
+    } catch (error) {
+      // A consumer callback must not interrupt dismissal or make a saved response look unsent.
+      console.error("[Reflag] onAfterSubmit callback failed", error);
+    }
   };
 
   const notifyOnClose = () => {
-    if (closed && pendingSubmissions === 0) notify();
+    if (closed && pendingSubmissions === 0 && savedScore)
+      void notify(savedScore);
   };
 
   return {
@@ -35,7 +40,7 @@ export function withFeedbackSubmissionCallback(
             const result = await onScoreSubmit(data);
             if (submission > savedScoreSubmission) {
               savedScoreSubmission = submission;
-              feedback = {
+              savedScore = {
                 ...data,
                 feedbackId: result.feedbackId,
                 comment: "",
@@ -52,8 +57,7 @@ export function withFeedbackSubmissionCallback(
       pendingSubmissions++;
       try {
         await onSubmit(data);
-        feedback = data;
-        notify();
+        void notify(data);
       } finally {
         pendingSubmissions--;
         notifyOnClose();
@@ -61,11 +65,8 @@ export function withFeedbackSubmissionCallback(
     },
     onClose: () => {
       closed = true;
-      try {
-        notifyOnClose();
-      } finally {
-        onClose?.();
-      }
+      notifyOnClose();
+      onClose?.();
     },
   };
 }

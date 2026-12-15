@@ -63,6 +63,37 @@ test.each(["manual", "automated"] as const)(
   },
 );
 
+test.each(["Send", "close"])(
+  "a throwing callback cannot interrupt %s or cause a second notification",
+  async (action) => {
+    const error = new Error("callback failed");
+    const report = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const onAfterSubmit = vi.fn(() => {
+      throw error;
+    });
+    const onClose = vi.fn();
+    const form = withFeedbackSubmissionCallback({
+      key: "flag",
+      onSubmit: vi.fn(),
+      onScoreSubmit: async () => ({ feedbackId: "123" }),
+      onAfterSubmit,
+      onClose,
+    });
+    await form.onScoreSubmit!(data);
+    if (action === "Send") await form.onSubmit(data);
+    form.onClose!();
+
+    expect(onAfterSubmit).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(report).toHaveBeenCalledWith(
+      expect.stringContaining("onAfterSubmit"),
+      error,
+    );
+  },
+);
+
 test("offline Send still notifies without making a request", async () => {
   const open = vi
     .spyOn(feedbackUi, "openFeedbackForm")

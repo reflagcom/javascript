@@ -35,7 +35,12 @@ export const FeedbackDialog: FunctionComponent<FeedbackDialogProps> = ({
   onSubmit,
   onScoreSubmit,
 }) => {
-  const [feedbackId, setFeedbackId] = useState<string | undefined>(undefined);
+  const scores = useRef({
+    latestRequest: 0,
+    latestSaved: 0,
+    pending: 0,
+    feedbackId: undefined as string | undefined,
+  }).current;
   const [scoreState, setScoreState] = useState<
     "idle" | "submitting" | "submitted"
   >("idle");
@@ -62,30 +67,38 @@ export const FeedbackDialog: FunctionComponent<FeedbackDialogProps> = ({
 
   const submit = useCallback(
     async (data: Omit<FeedbackSubmission, "feedbackId">) => {
-      await onSubmit({ ...data, feedbackId });
+      await onSubmit({ ...data, feedbackId: scores.feedbackId });
       autoClose.startWithDuration(SUCCESS_DURATION_MS);
     },
-    [autoClose, feedbackId, onSubmit],
+    [autoClose, scores, onSubmit],
   );
 
-  const latestScoreRequest = useRef(0);
   const submitScore = useCallback(
     async (data: Omit<FeedbackScoreSubmission, "feedbackId">) => {
       if (!onScoreSubmit) return;
-      const request = ++latestScoreRequest.current;
+      const request = ++scores.latestRequest;
+      scores.pending++;
       setScoreState("submitting");
       try {
-        const res = await onScoreSubmit({ ...data, feedbackId });
-        if (request !== latestScoreRequest.current) return;
-        setFeedbackId(res.feedbackId);
-        setScoreState("submitted");
+        const res = await onScoreSubmit({
+          ...data,
+          feedbackId: scores.feedbackId,
+        });
+        if (request > scores.latestSaved) {
+          scores.latestSaved = request;
+          scores.feedbackId = res.feedbackId;
+        }
       } catch (error) {
-        if (request !== latestScoreRequest.current) return;
-        setScoreState("idle");
-        throw error;
+        if (request === scores.latestRequest) throw error;
+      } finally {
+        scores.pending--;
+        // If the latest save failed, an older one may still return the ID Send needs.
+        if (scores.latestSaved === scores.latestRequest)
+          setScoreState("submitted");
+        else if (!scores.pending) setScoreState("idle");
       }
     },
-    [feedbackId, onScoreSubmit],
+    [scores, onScoreSubmit],
   );
   const dismiss = useCallback(() => {
     autoClose.stop();

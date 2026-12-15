@@ -238,20 +238,13 @@ const ScoreStatus: FunctionComponent<{
   // elapsed without the score request finishing.
   const [loadingTimeElapsed, setLoadingTimeElapsed] = useState(false);
 
-  // Keep track of whether we can fall back to the idle/loading states - once
-  // it's been submit once it won't, to prevent flashing.
+  // Avoid flashing the loading state while updating a previously saved score.
   const [hasBeenSubmitted, setHasBeenSubmitted] = useState(false);
 
   useEffect(() => {
-    if (scoreState === "idle") {
-      setHasBeenSubmitted(false);
+    if (scoreState !== "submitting") {
+      setHasBeenSubmitted(scoreState === "submitted");
       setLoadingTimeElapsed(false);
-      return;
-    }
-
-    if (scoreState === "submitted") {
-      setLoadingTimeElapsed(false);
-      setHasBeenSubmitted(true);
       return;
     }
 

@@ -590,6 +590,37 @@ for (const source of ["widget", "prompt"] as const) {
         .toEqual([{ question: "baz", score: 4, comment: "" }]);
     });
 
+    test("Send reuses the saved ID after an overlapping rating fails", async ({
+      page,
+    }) => {
+      const firstSave = deferred<void>();
+      const sent = deferred<FeedbackSubmission>();
+      await page.route(`${API_HOST}/feedback`, async (route) => {
+        const data = route.request().postDataJSON();
+        if (data.comment) sent.resolve(data);
+        else if (data.score === 4) await firstSave.promise;
+        else
+          return route.fulfill({
+            status: 500,
+            json: { message: "Unavailable" },
+          });
+        await route.fulfill({ json: { feedbackId: "123" } });
+      });
+      const container = await getOpenedWidgetContainer(page, {}, source);
+      await setScore(container, 4);
+      await setScore(container, 2);
+      await expect(container.locator(".error")).toBeVisible();
+      await expect(
+        container.locator(".form-expanded-content button"),
+      ).toBeDisabled();
+      firstSave.resolve();
+      await setComment(container, "Changed my mind");
+      await submitForm(container);
+      const expected = { ...saved, score: 2, comment: "Changed my mind" };
+      expect(await sent.promise).toMatchObject(expected);
+      await expect.poll(() => submissions(page)).toEqual([expected]);
+    });
+
     test("closing after a failed Send reports only the saved score", async ({
       page,
     }) => {
@@ -623,10 +654,10 @@ for (const source of ["widget", "prompt"] as const) {
       page,
     }) => {
       const pending = deferred<void>();
-      let saving = false;
+      const started = deferred<void>();
       await page.route(`${API_HOST}/feedback`, async (route) => {
         if (route.request().postDataJSON().comment) {
-          saving = true;
+          started.resolve();
           await pending.promise;
         }
         await route.fulfill({ json: { feedbackId: "123" } });
@@ -635,7 +666,7 @@ for (const source of ["widget", "prompt"] as const) {
       await setScore(container, 4);
       await setComment(container, "Useful!");
       await submitForm(container);
-      await expect.poll(() => saving).toBe(true);
+      await started.promise;
       await container.locator(".dialog .close").click();
       expect(await submissions(page)).toEqual([]);
       pending.resolve();
@@ -648,15 +679,15 @@ for (const source of ["widget", "prompt"] as const) {
       page,
     }) => {
       const pending = deferred<void>();
-      let saving = false;
+      const started = deferred<void>();
       await page.route(`${API_HOST}/feedback`, async (route) => {
-        saving = true;
+        started.resolve();
         await pending.promise;
         await route.fulfill({ json: { feedbackId: "123" } });
       });
       const container = await getOpenedWidgetContainer(page, {}, source);
       await setScore(container, 4);
-      await expect.poll(() => saving).toBe(true);
+      await started.promise;
       await page.evaluate(() => window.requestTestFeedback());
       await expect(
         container.locator("#reflag-feedback-score-4"),
