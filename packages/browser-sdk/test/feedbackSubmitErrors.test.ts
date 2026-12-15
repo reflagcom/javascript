@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import { ReflagClient } from "../src/client";
-import { AutoFeedback } from "../src/feedback/feedback";
+import { AutoFeedback, readScoreResponse } from "../src/feedback/feedback";
 import * as feedbackUi from "../src/feedback/ui";
 import { withFeedbackSubmissionCallback } from "../src/feedback/ui/withFeedbackSubmissionCallback";
 import { HttpClient } from "../src/httpClient";
@@ -10,6 +10,17 @@ import { testLogger } from "./testLogger";
 const data = { question: "How was it?", score: 4, comment: "Useful!" };
 
 afterEach(() => vi.restoreAllMocks());
+
+test.each([undefined, "123"])(
+  "an empty HTTP 200 acknowledges a score with previous ID %s",
+  async (previousId) => {
+    await expect(
+      readScoreResponse(new Response(""), previousId),
+    ).resolves.toEqual({
+      feedbackId: previousId,
+    });
+  },
+);
 
 test.each(["manual", "automated"] as const)(
   "%s feedback rejects a failed Send without notifying, then allows retry",

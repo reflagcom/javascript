@@ -269,7 +269,8 @@ export async function readScoreResponse(
   previousId?: string,
 ) {
   if (!response?.ok) throw new Error(FEEDBACK_SUBMIT_ERROR);
-  const result = response.status === 204 ? undefined : await response.json();
+  const body = (await response.text()).trim();
+  const result = body ? JSON.parse(body) : undefined;
   return { feedbackId: result?.feedbackId ?? previousId };
 }
 
@@ -369,28 +370,25 @@ export class AutoFeedback {
     message: FeedbackPrompt,
     completionHandler: FeedbackPromptCompletionHandler,
   ) {
-    await this.feedbackPromptEvent({
+    const promptFields = {
       promptId: message.promptId,
       featureId: message.featureId,
       promptedQuestion: message.question,
-      event: "shown",
       userId,
-    });
+    };
+    await this.feedbackPromptEvent({ ...promptFields, event: "shown" });
 
     const submitReply = async (
       reply: FeedbackPromptReply,
       feedbackId?: string,
     ) => {
       const feedbackPayload = {
+        ...promptFields,
         feedbackId,
-        featureId: message.featureId,
-        userId,
         companyId: reply.companyId,
         score: reply.score,
         comment: reply.comment,
-        promptId: message.promptId,
         question: reply.question,
-        promptedQuestion: message.question,
         source: "prompt",
       } satisfies FeedbackPayload;
 
@@ -406,13 +404,7 @@ export class AutoFeedback {
 
     const replyCallback: FeedbackPromptReplyHandler = async (reply) => {
       if (!reply) {
-        await this.feedbackPromptEvent({
-          promptId: message.promptId,
-          featureId: message.featureId,
-          event: "dismissed",
-          userId,
-          promptedQuestion: message.question,
-        });
+        await this.feedbackPromptEvent({ ...promptFields, event: "dismissed" });
 
         completionHandler();
         return;

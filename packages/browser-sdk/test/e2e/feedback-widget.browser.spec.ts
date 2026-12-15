@@ -512,6 +512,22 @@ test("Closes the dialog shortly after submitting", async ({ page }) => {
   await expect.poll(() => isFeedbackDialogOpen(page)).toBe(false);
 });
 
+async function holdFeedbackRequest(
+  page: Page,
+  matches: (data: FeedbackSubmission) => boolean,
+) {
+  const started = deferred<void>();
+  const pending = deferred<void>();
+  await page.route(`${API_HOST}/feedback`, async (route) => {
+    if (matches(route.request().postDataJSON())) {
+      started.resolve();
+      await pending.promise;
+    }
+    await route.fallback();
+  });
+  return { started: started.promise, release: pending.resolve };
+}
+
 for (const source of ["widget", "prompt"] as const) {
   test.describe(`${source} feedback submission callback`, () => {
     const saved = { question: "baz", score: 4, feedbackId: "123", comment: "" };
@@ -653,23 +669,15 @@ for (const source of ["widget", "prompt"] as const) {
     test("closing during Send waits for the submitted comment", async ({
       page,
     }) => {
-      const pending = deferred<void>();
-      const started = deferred<void>();
-      await page.route(`${API_HOST}/feedback`, async (route) => {
-        if (route.request().postDataJSON().comment) {
-          started.resolve();
-          await pending.promise;
-        }
-        await route.fulfill({ json: { feedbackId: "123" } });
-      });
+      const send = await holdFeedbackRequest(page, (data) => !!data.comment);
       const container = await getOpenedWidgetContainer(page, {}, source);
       await setScore(container, 4);
       await setComment(container, "Useful!");
       await submitForm(container);
-      await started.promise;
+      await send.started;
       await container.locator(".dialog .close").click();
       expect(await submissions(page)).toEqual([]);
-      pending.resolve();
+      send.release();
       await expect
         .poll(() => submissions(page))
         .toEqual([{ ...saved, comment: "Useful!" }]);
@@ -678,22 +686,16 @@ for (const source of ["widget", "prompt"] as const) {
     test("replacement waits for a pending score save and does not notify for the empty new form", async ({
       page,
     }) => {
-      const pending = deferred<void>();
-      const started = deferred<void>();
-      await page.route(`${API_HOST}/feedback`, async (route) => {
-        started.resolve();
-        await pending.promise;
-        await route.fulfill({ json: { feedbackId: "123" } });
-      });
+      const save = await holdFeedbackRequest(page, () => true);
       const container = await getOpenedWidgetContainer(page, {}, source);
       await setScore(container, 4);
-      await started.promise;
+      await save.started;
       await page.evaluate(() => window.requestTestFeedback());
       await expect(
         container.locator("#reflag-feedback-score-4"),
       ).not.toBeChecked();
       expect(await submissions(page)).toEqual([]);
-      pending.resolve();
+      save.release();
       await expect.poll(() => submissions(page)).toEqual([saved]);
       await container.locator(".dialog .close").click();
       expect(await submissions(page)).toEqual([saved]);
