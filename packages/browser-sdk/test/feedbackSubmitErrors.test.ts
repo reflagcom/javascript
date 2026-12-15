@@ -14,7 +14,13 @@ const data = { question: "How was it?", score: 4, comment: "Useful!" };
 afterEach(() => vi.restoreAllMocks());
 
 async function openTestForm(
-  source: "manual" | "automated" | "offline" | "override" | "direct",
+  source:
+    | "manual"
+    | "automated"
+    | "offline"
+    | "override"
+    | "direct"
+    | "disabled",
 ) {
   const open = vi
     .spyOn(feedbackUi, "openFeedbackForm")
@@ -29,6 +35,7 @@ async function openTestForm(
       testLogger,
       new HttpClient("test-key"),
       (_prompt, handlers) => {
+        if (source === "disabled") options.onScoreSubmit = undefined;
         if (source === "direct") options.onScoreSubmit = handlers.reply;
         if (source === "override")
           options.onScoreSubmit = (score: FeedbackScoreSubmission) =>
@@ -87,13 +94,31 @@ test.each(["manual", "automated"] as const)(
   },
 );
 
-test.each([200, 204])(
-  "a direct handlers.reply override accepts an empty initial HTTP %i response",
-  async (status) => {
+test("an explicitly disabled automated autosave only posts on Send", async () => {
+  const post = vi
+    .spyOn(HttpClient.prototype, "post")
+    .mockImplementation(async () => Response.json({ success: true }));
+  const { form, onAfterSubmit } = await openTestForm("disabled");
+  post.mockClear();
+  await form.onScoreSubmit({ question: data.question, score: 4 });
+  expect(post).not.toHaveBeenCalled();
+  await form.onSubmit(data);
+  expect(post).toHaveBeenCalledOnce();
+  expect(onAfterSubmit).toHaveBeenCalledExactlyOnceWith(data);
+});
+
+test.each([
+  ["direct", 200],
+  ["direct", 204],
+  ["override", 200],
+  ["override", 204],
+] as const)(
+  "%s handlers.reply accepts an empty initial HTTP %i response",
+  async (source, status) => {
     const post = vi
       .spyOn(HttpClient.prototype, "post")
       .mockResolvedValue(new Response());
-    const { form, onAfterSubmit } = await openTestForm("direct");
+    const { form, onAfterSubmit } = await openTestForm(source);
     post.mockResolvedValueOnce(new Response(null, { status }));
     await form.onScoreSubmit({ question: data.question, score: 4 });
     form.onClose();

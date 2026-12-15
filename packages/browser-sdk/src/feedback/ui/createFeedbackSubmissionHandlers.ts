@@ -1,9 +1,26 @@
-import { FEEDBACK_SUBMIT_ERROR } from "../constants";
+import { EmptyFeedbackReplyError, FEEDBACK_SUBMIT_ERROR } from "../constants";
 import {
   FeedbackScoreSubmission,
   FeedbackSubmission,
   OpenFeedbackFormOptions,
 } from "./types";
+
+async function saveScore(
+  submit: NonNullable<OpenFeedbackFormOptions["onScoreSubmit"]>,
+  data: FeedbackScoreSubmission,
+) {
+  try {
+    const result = await submit(data);
+    // A custom handler delegating to handlers.reply can resolve without
+    // an acknowledgement on HTTP failure.
+    if (!result) throw new Error(FEEDBACK_SUBMIT_ERROR);
+    return result.feedbackId;
+  } catch (error) {
+    // Unlike standalone reply(), a form can accept a save without an ID.
+    if (error instanceof EmptyFeedbackReplyError) return undefined;
+    throw error;
+  }
+}
 
 /** A form owns its saves until they settle, even if another form replaces it. */
 export function createFeedbackSubmissionHandlers(
@@ -45,14 +62,11 @@ export function createFeedbackSubmissionHandlers(
       setScoreState("submitting");
       try {
         const sentId = feedbackId;
-        const result = await options.onScoreSubmit({
+        const returnedId = await saveScore(options.onScoreSubmit, {
           ...data,
           feedbackId: sentId,
         });
-        // A custom handler delegating to handlers.reply can resolve without
-        // an acknowledgement on HTTP failure. Only record successful saves.
-        if (!result) throw new Error(FEEDBACK_SUBMIT_ERROR);
-        const savedId = result.feedbackId || sentId;
+        const savedId = returnedId || sentId;
         // Responses can arrive out of order. An update may acknowledge the
         // latest rating without returning the ID from an earlier save.
         if (request > latestSaved) {

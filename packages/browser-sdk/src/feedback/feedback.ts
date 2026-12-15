@@ -5,7 +5,7 @@ import { AblySSEChannel, openAblySSEChannel } from "../sse";
 import { Position } from "../ui/types";
 import { logResponseError } from "../utils/responseError";
 import { retryOnThrow } from "../utils/retry";
-import { FEEDBACK_SUBMIT_ERROR } from "./constants";
+import { EmptyFeedbackReplyError, FEEDBACK_SUBMIT_ERROR } from "./constants";
 import {
   FeedbackPromptCompletionHandler,
   parsePromptMessage,
@@ -407,25 +407,25 @@ export class AutoFeedback {
 
       const response = await submitReply(reply);
       if (!response?.ok) return;
-      if (!reply.feedbackId) return response.json();
-      // An update can acknowledge the existing ID with an empty body.
-      const result = await readScoreResponse(response);
+      const body = (await response.text()).trim();
+      if (!body && !reply.feedbackId) {
+        throw new EmptyFeedbackReplyError(
+          "Feedback accepted without a response body",
+        );
+      }
+      const result = body ? JSON.parse(body) : {};
+      if (!reply.feedbackId) return result;
       return { ...result, feedbackId: result?.feedbackId || reply.feedbackId };
     };
 
     const handlers: FeedbackPromptHandlerCallbacks = {
       reply: replyCallback,
       openFeedbackForm: (options = {}) => {
-        const { onScoreSubmit, ...formOptions } = options;
         feedbackLib.openFeedbackForm({
           key: message.featureId,
           title: message.question,
-          // Passing handlers.reply directly uses the normal form transport,
-          // including its support for empty score acknowledgements.
-          onScoreSubmit:
-            onScoreSubmit && onScoreSubmit !== replyCallback
-              ? onScoreSubmit
-              : async (data) => readScoreResponse(await submitReply(data)),
+          onScoreSubmit: async (data) =>
+            readScoreResponse(await submitReply(data)),
           onSubmit: async (data) => {
             const res = await submitReply(data);
             if (!res?.ok) throw new Error(FEEDBACK_SUBMIT_ERROR);
@@ -433,7 +433,7 @@ export class AutoFeedback {
           onDismiss: () => replyCallback(null),
           position: this.position,
           translations: this.feedbackTranslations,
-          ...formOptions,
+          ...options,
           onAfterSubmit: options.onAfterSubmit?.bind(options),
         });
       },
