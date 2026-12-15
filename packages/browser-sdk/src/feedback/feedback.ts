@@ -161,6 +161,8 @@ export type FeedbackPrompt = {
 };
 
 export type FeedbackPromptReply = {
+  /** ID of the saved feedback to update when changing a rating or adding a comment. */
+  feedbackId?: string;
   question: string;
   companyId?: string;
   score?: number;
@@ -374,13 +376,10 @@ export class AutoFeedback {
     };
     await this.feedbackPromptEvent({ ...promptFields, event: "shown" });
 
-    const submitReply = async (
-      reply: FeedbackPromptReply,
-      feedbackId?: string,
-    ) => {
+    const submitReply = async (reply: FeedbackPromptReply) => {
       const feedbackPayload = {
         ...promptFields,
-        feedbackId,
+        feedbackId: reply.feedbackId,
         companyId: reply.companyId,
         score: reply.score,
         comment: reply.comment,
@@ -407,7 +406,7 @@ export class AutoFeedback {
       }
 
       const response = await submitReply(reply);
-      if (response?.ok) return readScoreResponse(response);
+      if (response?.ok) return response.json();
     };
 
     const handlers: FeedbackPromptHandlerCallbacks = {
@@ -417,11 +416,11 @@ export class AutoFeedback {
           key: message.featureId,
           title: message.question,
           onScoreSubmit: async (data) => {
-            const res = await submitReply(data, data.feedbackId);
+            const res = await submitReply(data);
             return readScoreResponse(res);
           },
           onSubmit: async (data) => {
-            const res = await submitReply(data, data.feedbackId);
+            const res = await submitReply(data);
             if (!res?.ok) throw new Error(FEEDBACK_SUBMIT_ERROR);
           },
           onDismiss: () => replyCallback(null),
