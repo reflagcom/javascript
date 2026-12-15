@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 
 import { Check } from "../../ui/icons/Check";
 import { CheckCircle } from "../../ui/icons/CheckCircle";
+import { FEEDBACK_SUBMIT_ERROR } from "../constants";
 import { Button } from "./Button";
 import { Plug } from "./Plug";
 import { StarRating } from "./StarRating";
@@ -73,7 +74,7 @@ export const FeedbackForm: FunctionComponent<FeedbackFormProps> = ({
       } else if (typeof err === "string") {
         setError(err);
       } else {
-        setError("Couldn't submit feedback. Please try again.");
+        setError(FEEDBACK_SUBMIT_ERROR);
       }
     }
   };

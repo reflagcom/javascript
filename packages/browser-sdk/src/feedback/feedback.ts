@@ -5,6 +5,7 @@ import { AblySSEChannel, openAblySSEChannel } from "../sse";
 import { Position } from "../ui/types";
 import { logResponseError } from "../utils/responseError";
 import { retryOnThrow } from "../utils/retry";
+import { FEEDBACK_SUBMIT_ERROR } from "./constants";
 import {
   FeedbackPromptCompletionHandler,
   parsePromptMessage,
@@ -368,20 +369,7 @@ export class AutoFeedback {
       userId,
     });
 
-    const replyCallback: FeedbackPromptReplyHandler = async (reply) => {
-      if (!reply) {
-        await this.feedbackPromptEvent({
-          promptId: message.promptId,
-          featureId: message.featureId,
-          event: "dismissed",
-          userId,
-          promptedQuestion: message.question,
-        });
-
-        completionHandler();
-        return;
-      }
-
+    const submitReply = async (reply: FeedbackPromptReply) => {
       const feedbackPayload = {
         feedbackId: feedbackId,
         featureId: message.featureId,
@@ -402,11 +390,25 @@ export class AutoFeedback {
       );
 
       completionHandler();
+      return response;
+    };
 
-      if (response && response.ok) {
-        return await response?.json();
+    const replyCallback: FeedbackPromptReplyHandler = async (reply) => {
+      if (!reply) {
+        await this.feedbackPromptEvent({
+          promptId: message.promptId,
+          featureId: message.featureId,
+          event: "dismissed",
+          userId,
+          promptedQuestion: message.question,
+        });
+
+        completionHandler();
+        return;
       }
-      return;
+
+      const response = await submitReply(reply);
+      if (response?.ok) return response.json();
     };
 
     const handlers: FeedbackPromptHandlerCallbacks = {
@@ -421,10 +423,8 @@ export class AutoFeedback {
             return { feedbackId: res.feedbackId };
           },
           onSubmit: async (data) => {
-            const res = await replyCallback(data);
-            if (!res?.feedbackId) {
-              throw new Error("Couldn't submit feedback. Please try again.");
-            }
+            const res = await submitReply(data);
+            if (!res?.ok) throw new Error(FEEDBACK_SUBMIT_ERROR);
           },
           onDismiss: () => replyCallback(null),
           position: this.position,

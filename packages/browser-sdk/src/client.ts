@@ -3,6 +3,7 @@ import { deepEqual } from "fast-equals";
 import { BulkEvent, BulkQueue } from "./bulkQueue";
 import { API_BASE_URL, APP_BASE_URL, IS_SERVER, SDK_VERSION } from "./config";
 import { copyContext, ReflagContext, ReflagDeprecatedContext } from "./context";
+import { FEEDBACK_SUBMIT_ERROR } from "./feedback/constants";
 import {
   AutoFeedback,
   Feedback,
@@ -1126,8 +1127,8 @@ export class ReflagClient {
             ...feedbackData,
             ...data,
           });
-          if (!res?.ok) {
-            throw new Error("Couldn't submit feedback. Please try again.");
+          if (!this.config.offline && !res?.ok) {
+            throw new Error(FEEDBACK_SUBMIT_ERROR);
           }
         },
       });
