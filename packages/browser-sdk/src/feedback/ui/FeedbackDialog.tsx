@@ -1,16 +1,16 @@
 import { Fragment, FunctionComponent, h } from "preact";
-import { useCallback, useState } from "preact/hooks";
+import { useCallback, useLayoutEffect, useState } from "preact/hooks";
 
 import { feedbackContainerId } from "../../ui/constants";
 import { Dialog, useDialog } from "../../ui/Dialog";
 import { Close } from "../../ui/icons/Close";
 import { DEFAULT_TRANSLATIONS } from "./config/defaultTranslations";
+import { createFeedbackSubmissionHandlers } from "./createFeedbackSubmissionHandlers";
 import { FeedbackForm } from "./FeedbackForm";
 import { useTimer } from "./hooks/useTimer";
 import styles from "./index.css?inline";
 import { RadialProgress } from "./RadialProgress";
 import {
-  FeedbackScoreSubmission,
   FeedbackSubmission,
   OpenFeedbackFormOptions,
   WithRequired,
@@ -24,22 +24,26 @@ export type FeedbackDialogProps = WithRequired<
 const INACTIVE_DURATION_MS = 20 * 1000;
 const SUCCESS_DURATION_MS = 3 * 1000;
 
-export const FeedbackDialog: FunctionComponent<FeedbackDialogProps> = ({
-  key,
-  title = DEFAULT_TRANSLATIONS.DefaultQuestionLabel,
-  position,
-  translations = DEFAULT_TRANSLATIONS,
-  openWithCommentVisible = false,
-  onClose,
-  onDismiss,
-  onSubmit,
-  onScoreSubmit,
-}) => {
-  const [feedbackId, setFeedbackId] = useState<string | undefined>(undefined);
+export const FeedbackDialog: FunctionComponent<FeedbackDialogProps> = (
+  props,
+) => {
+  const {
+    key,
+    title = DEFAULT_TRANSLATIONS.DefaultQuestionLabel,
+    position,
+    translations = DEFAULT_TRANSLATIONS,
+    openWithCommentVisible = false,
+    onDismiss,
+  } = props;
   const [scoreState, setScoreState] = useState<
     "idle" | "submitting" | "submitted"
   >("idle");
 
+  // Each opening mounts a new keyed dialog. Replacing it also counts as closing it.
+  const [{ onSubmit, onScoreSubmit, onClose }] = useState(() =>
+    createFeedbackSubmissionHandlers(props, setScoreState),
+  );
+  useLayoutEffect(() => onClose, [onClose]);
   const { isOpen, close } = useDialog({ onClose, initialValue: true });
 
   const autoClose = useTimer({
@@ -50,23 +54,10 @@ export const FeedbackDialog: FunctionComponent<FeedbackDialogProps> = ({
 
   const submit = useCallback(
     async (data: Omit<FeedbackSubmission, "feedbackId">) => {
-      await onSubmit({ ...data, feedbackId });
+      await onSubmit(data);
       autoClose.startWithDuration(SUCCESS_DURATION_MS);
     },
-    [autoClose, feedbackId, onSubmit],
-  );
-
-  const submitScore = useCallback(
-    async (data: Omit<FeedbackScoreSubmission, "feedbackId">) => {
-      if (onScoreSubmit !== undefined) {
-        setScoreState("submitting");
-
-        const res = await onScoreSubmit({ ...data, feedbackId });
-        setFeedbackId(res.feedbackId);
-        setScoreState("submitted");
-      }
-    },
-    [feedbackId, onScoreSubmit],
+    [autoClose, onSubmit],
   );
   const dismiss = useCallback(() => {
     autoClose.stop();
@@ -93,7 +84,7 @@ export const FeedbackDialog: FunctionComponent<FeedbackDialogProps> = ({
             scoreState={scoreState}
             t={{ ...DEFAULT_TRANSLATIONS, ...translations }}
             onInteraction={autoClose.stop}
-            onScoreSubmit={submitScore}
+            onScoreSubmit={onScoreSubmit}
             onSubmit={submit}
           />
 

@@ -4,8 +4,12 @@ import { expect, Locator, Page, test } from "@playwright/test";
 
 import { InitOptions } from "../../src/client";
 import { DEFAULT_TRANSLATIONS } from "../../src/feedback/ui/config/defaultTranslations";
-import { FeedbackTranslations } from "../../src/feedback/ui/types";
+import {
+  FeedbackSubmission,
+  FeedbackTranslations,
+} from "../../src/feedback/ui/types";
 import { feedbackContainerId, propagatedEvents } from "../../src/ui/constants";
+import { deferred } from "../deferred";
 
 const KEY = randomUUID();
 const API_HOST = `https://front.reflag.com`;
@@ -16,6 +20,8 @@ const WINDOW_HEIGHT = 720;
 declare global {
   interface Window {
     eventsFired: Record<string, boolean>;
+    feedbackSubmissions: FeedbackSubmission[];
+    requestTestFeedback: () => void;
   }
 }
 
@@ -44,6 +50,7 @@ async function mockAPI(page: Page) {
 async function getOpenedWidgetContainer(
   page: Page,
   initOptions: Omit<InitOptions, "publishableKey"> = {},
+  source: "widget" | "prompt" = "widget",
 ) {
   await page.goto("http://localhost:8001/test/e2e/empty.html");
   await mockAPI(page);
@@ -52,12 +59,31 @@ async function getOpenedWidgetContainer(
   await page.evaluate(`
     ;(async () => {
       const { ReflagClient } = await import("/dist/reflag-browser-sdk.mjs");
-      const reflag = new ReflagClient({publishableKey: "${KEY}", user: {id: "foo"}, company: {id: "bar"}, ...${JSON.stringify(initOptions ?? {})}});
-      await reflag.initialize();
-      await reflag.requestFeedback({
-        flagKey: "flag1",
-        title: "baz",
+      const options = ${JSON.stringify(initOptions)};
+      window.feedbackSubmissions = [];
+      const onAfterSubmit = (data) => window.feedbackSubmissions.push(data);
+      let onMessage;
+      const reflag = new ReflagClient({
+        publishableKey: "${KEY}", user: {id: "foo"}, company: {id: "bar"}, ...options,
+        feedback: {
+          ...options.feedback,
+          autoFeedbackHandler: (_prompt, handlers) => handlers.openFeedbackForm({ onAfterSubmit }),
+        },
+        eventSourceFactory: () => ({
+          addEventListener: (type, handler) => { if (type === "message") onMessage = handler; },
+          close: () => {},
+        }),
       });
+      await reflag.initialize();
+      window.requestTestFeedback = () => reflag.requestFeedback({ flagKey: "flag1", title: "baz", onAfterSubmit });
+      if ("${source}" === "prompt") {
+        onMessage({ data: JSON.stringify({
+          question: "baz", promptId: "prompt1", featureId: "feature1",
+          showAfter: Date.now() - 1000, showBefore: Date.now() + 60000,
+        }) });
+      } else {
+        window.requestTestFeedback();
+      }
     })()
   `);
 
@@ -485,6 +511,197 @@ test("Closes the dialog shortly after submitting", async ({ page }) => {
 
   await expect.poll(() => isFeedbackDialogOpen(page)).toBe(false);
 });
+
+async function holdFeedbackRequest(
+  page: Page,
+  matches: (data: FeedbackSubmission) => boolean,
+) {
+  const started = deferred<void>();
+  const pending = deferred<void>();
+  await page.route(`${API_HOST}/feedback`, async (route) => {
+    if (matches(route.request().postDataJSON())) {
+      started.resolve();
+      await pending.promise;
+    }
+    await route.fallback();
+  });
+  return { started: started.promise, release: pending.resolve };
+}
+
+for (const source of ["widget", "prompt"] as const) {
+  test.describe(`${source} feedback submission callback`, () => {
+    const saved = { question: "baz", score: 4, feedbackId: "123", comment: "" };
+    const submissions = (page: Page) =>
+      page.evaluate(() => window.feedbackSubmissions);
+
+    test.beforeEach(async ({ page }) => {
+      await page.route(`${API_HOST}/feedback`, (route) =>
+        route.fulfill({ json: { feedbackId: "123" } }),
+      );
+    });
+
+    test("reports the latest saved score on close, without a draft comment", async ({
+      page,
+    }) => {
+      const container = await getOpenedWidgetContainer(
+        page,
+        { feedback: { ui: { position: { type: "MODAL" } } } },
+        source,
+      );
+      await setScore(container, 2);
+      await setScore(container, 4);
+      await setComment(container, "Unsubmitted draft");
+      await expect(
+        container.locator(".form-expanded-content button"),
+      ).toBeEnabled();
+      expect(await submissions(page)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect.poll(() => submissions(page)).toEqual([saved]);
+    });
+
+    test("an older score finishing last does not replace the latest rating", async ({
+      page,
+    }) => {
+      const firstSave = deferred<void>();
+      await page.route(`${API_HOST}/feedback`, async (route) => {
+        const { score } = route.request().postDataJSON();
+        if (score === 2) await firstSave.promise;
+        await route.fulfill({
+          json: { feedbackId: score === 2 ? "old" : "123" },
+        });
+      });
+      const container = await getOpenedWidgetContainer(page, {}, source);
+      await setScore(container, 2);
+      await setScore(container, 4);
+      await expect(
+        container.getByText(DEFAULT_TRANSLATIONS.ScoreStatusReceived),
+      ).toHaveCSS("opacity", "1");
+      await container.locator(".dialog .close").click();
+      expect(await submissions(page)).toEqual([]);
+      firstSave.resolve();
+      await expect.poll(() => submissions(page)).toEqual([saved]);
+    });
+
+    test("keeps an acknowledged score without an ID when a later save fails", async ({
+      page,
+    }) => {
+      await page.route(`${API_HOST}/feedback`, (route) =>
+        route.request().postDataJSON().score === 4
+          ? route.fulfill({ json: { success: true } })
+          : route.fulfill({ status: 500, json: { message: "Unavailable" } }),
+      );
+      const container = await getOpenedWidgetContainer(page, {}, source);
+      await setScore(container, 4);
+      await expect(
+        container.getByText(DEFAULT_TRANSLATIONS.ScoreStatusReceived),
+      ).toHaveCSS("opacity", "1");
+      await setScore(container, 2);
+      await expect(container.locator(".error")).toBeVisible();
+      await expect(
+        container.locator(".form-expanded-content button"),
+      ).toBeEnabled();
+      await container.locator(".dialog .close").click();
+      await expect
+        .poll(() => submissions(page))
+        .toEqual([{ question: "baz", score: 4, comment: "" }]);
+    });
+
+    test("Send reuses the saved ID after an overlapping rating fails", async ({
+      page,
+    }) => {
+      const firstSave = deferred<void>();
+      const sent = deferred<FeedbackSubmission>();
+      await page.route(`${API_HOST}/feedback`, async (route) => {
+        const data = route.request().postDataJSON();
+        if (data.comment) sent.resolve(data);
+        else if (data.score === 4) await firstSave.promise;
+        else
+          return route.fulfill({
+            status: 500,
+            json: { message: "Unavailable" },
+          });
+        await route.fulfill({ json: { feedbackId: "123" } });
+      });
+      const container = await getOpenedWidgetContainer(page, {}, source);
+      await setScore(container, 4);
+      await setScore(container, 2);
+      await expect(container.locator(".error")).toBeVisible();
+      await expect(
+        container.locator(".form-expanded-content button"),
+      ).toBeDisabled();
+      firstSave.resolve();
+      await setComment(container, "Changed my mind");
+      await submitForm(container);
+      const expected = { ...saved, score: 2, comment: "Changed my mind" };
+      expect(await sent.promise).toMatchObject(expected);
+      await expect.poll(() => submissions(page)).toEqual([expected]);
+    });
+
+    test("closing after a failed Send reports only the saved score", async ({
+      page,
+    }) => {
+      await page.route(`${API_HOST}/feedback`, (route) =>
+        route.request().postDataJSON().comment
+          ? route.fulfill({ status: 500, json: { message: "Unavailable" } })
+          : route.fallback(),
+      );
+      const container = await getOpenedWidgetContainer(page, {}, source);
+      await setScore(container, 4);
+      await setComment(container, "Not saved");
+      await submitForm(container);
+      await expect(container.locator(".error")).toBeVisible();
+      expect(await submissions(page)).toEqual([]);
+      await container.locator(".dialog .close").click();
+      await expect.poll(() => submissions(page)).toEqual([saved]);
+    });
+
+    test("reports Send once, not again on auto-close", async ({ page }) => {
+      const container = await getOpenedWidgetContainer(page, {}, source);
+      await setScore(container, 4);
+      await setComment(container, "Useful!");
+      await submitForm(container);
+      const expected = [{ ...saved, comment: "Useful!" }];
+      await expect.poll(() => submissions(page)).toEqual(expected);
+      await expect.poll(() => isFeedbackDialogOpen(page)).toBe(false);
+      expect(await submissions(page)).toEqual(expected);
+    });
+
+    test("closing during Send waits for the submitted comment", async ({
+      page,
+    }) => {
+      const send = await holdFeedbackRequest(page, (data) => !!data.comment);
+      const container = await getOpenedWidgetContainer(page, {}, source);
+      await setScore(container, 4);
+      await setComment(container, "Useful!");
+      await submitForm(container);
+      await send.started;
+      await container.locator(".dialog .close").click();
+      expect(await submissions(page)).toEqual([]);
+      send.release();
+      await expect
+        .poll(() => submissions(page))
+        .toEqual([{ ...saved, comment: "Useful!" }]);
+    });
+
+    test("replacement waits for a pending score save and does not notify for the empty new form", async ({
+      page,
+    }) => {
+      const save = await holdFeedbackRequest(page, () => true);
+      const container = await getOpenedWidgetContainer(page, {}, source);
+      await setScore(container, 4);
+      await save.started;
+      await page.evaluate(() => window.requestTestFeedback());
+      await expect(
+        container.locator("#reflag-feedback-score-4"),
+      ).not.toBeChecked();
+      expect(await submissions(page)).toEqual([]);
+      save.release();
+      await expect.poll(() => submissions(page)).toEqual([saved]);
+      await container.locator(".dialog .close").click();
+      expect(await submissions(page)).toEqual([saved]);
+    });
+  });
+}
 
 test("Blocks event propagation to the containing document", async ({
   page,

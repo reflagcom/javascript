@@ -3,11 +3,13 @@ import { deepEqual } from "fast-equals";
 import { BulkEvent, BulkQueue } from "./bulkQueue";
 import { API_BASE_URL, APP_BASE_URL, IS_SERVER, SDK_VERSION } from "./config";
 import { copyContext, ReflagContext, ReflagDeprecatedContext } from "./context";
+import { FEEDBACK_SUBMIT_ERROR } from "./feedback/constants";
 import {
   AutoFeedback,
   Feedback,
   feedback,
   FeedbackOptions,
+  readScoreResponse,
   RequestFeedbackData,
   RequestFeedbackOptions,
 } from "./feedback/feedback";
@@ -1108,26 +1110,21 @@ export class ReflagClient {
         openWithCommentVisible: options.openWithCommentVisible,
         onClose: options.onClose,
         onDismiss: options.onDismiss,
-        onScoreSubmit: async (data) => {
+        onAfterSubmit: options.onAfterSubmit?.bind(options),
+        onScoreSubmit: this.config.offline
+          ? undefined
+          : async (data) => {
+              const res = await this.feedback({ ...feedbackData, ...data });
+              return readScoreResponse(res);
+            },
+        onSubmit: async (data) => {
           const res = await this.feedback({
             ...feedbackData,
             ...data,
           });
-
-          if (res) {
-            const json = await res.json();
-            return { feedbackId: json.feedbackId };
+          if (!this.config.offline && !res?.ok) {
+            throw new Error(FEEDBACK_SUBMIT_ERROR);
           }
-          return { feedbackId: undefined };
-        },
-        onSubmit: async (data) => {
-          // Default onSubmit handler
-          await this.feedback({
-            ...feedbackData,
-            ...data,
-          });
-
-          options.onAfterSubmit?.(data);
         },
       });
     }, 1);

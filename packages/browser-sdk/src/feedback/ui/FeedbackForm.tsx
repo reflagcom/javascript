@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 
 import { Check } from "../../ui/icons/Check";
 import { CheckCircle } from "../../ui/icons/CheckCircle";
+import { FEEDBACK_SUBMIT_ERROR } from "../constants";
 import { Button } from "./Button";
 import { Plug } from "./Plug";
 import { StarRating } from "./StarRating";
@@ -73,7 +74,7 @@ export const FeedbackForm: FunctionComponent<FeedbackFormProps> = ({
       } else if (typeof err === "string") {
         setError(err);
       } else {
-        setError("Couldn't submit feedback. Please try again.");
+        setError(FEEDBACK_SUBMIT_ERROR);
       }
     }
   };
@@ -145,6 +146,7 @@ export const FeedbackForm: FunctionComponent<FeedbackFormProps> = ({
     openWithCommentVisible,
     hasRating,
     status,
+    error,
   ]);
 
   return (
@@ -181,10 +183,15 @@ export const FeedbackForm: FunctionComponent<FeedbackFormProps> = ({
               t={t}
               onChange={async (e) => {
                 setHasRating(true);
-                await onScoreSubmit({
-                  question,
-                  score: Number(e.currentTarget.value),
-                });
+                setError("");
+                try {
+                  await onScoreSubmit({
+                    question,
+                    score: Number(e.currentTarget.value),
+                  });
+                } catch {
+                  setError(FEEDBACK_SUBMIT_ERROR);
+                }
               }}
             />
 
@@ -231,19 +238,13 @@ const ScoreStatus: FunctionComponent<{
   // elapsed without the score request finishing.
   const [loadingTimeElapsed, setLoadingTimeElapsed] = useState(false);
 
-  // Keep track of whether we can fall back to the idle/loading states - once
-  // it's been submit once it won't, to prevent flashing.
+  // Avoid flashing the loading state while updating a previously saved score.
   const [hasBeenSubmitted, setHasBeenSubmitted] = useState(false);
 
   useEffect(() => {
-    if (scoreState === "idle") {
+    if (scoreState !== "submitting") {
+      setHasBeenSubmitted(scoreState === "submitted");
       setLoadingTimeElapsed(false);
-      return;
-    }
-
-    if (scoreState === "submitted") {
-      setLoadingTimeElapsed(false);
-      setHasBeenSubmitted(true);
       return;
     }
 
