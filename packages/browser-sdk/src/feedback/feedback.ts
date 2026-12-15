@@ -406,7 +406,11 @@ export class AutoFeedback {
       }
 
       const response = await submitReply(reply);
-      if (response?.ok) return response.json();
+      if (!response?.ok) return;
+      if (!reply.feedbackId) return response.json();
+      // An update can acknowledge the existing ID with an empty body.
+      const result = await readScoreResponse(response);
+      return { ...result, feedbackId: result?.feedbackId || reply.feedbackId };
     };
 
     const handlers: FeedbackPromptHandlerCallbacks = {

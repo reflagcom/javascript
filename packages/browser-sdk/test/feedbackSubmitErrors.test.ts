@@ -83,25 +83,30 @@ test.each(["manual", "automated"] as const)(
   },
 );
 
-test("a handlers.reply override forwards the saved ID on the next rating", async () => {
-  const post = vi
-    .spyOn(HttpClient.prototype, "post")
-    .mockImplementation(async () => Response.json({ success: true }));
-  const { form, onAfterSubmit } = await openTestForm("override");
-  post.mockResolvedValueOnce(Response.json({ feedbackId: "123" }));
-  await form.onScoreSubmit({ question: data.question, score: 2 });
-  await form.onScoreSubmit({ question: data.question, score: 4 });
-  expect(post.mock.lastCall![0].body).toMatchObject({
-    feedbackId: "123",
-    score: 4,
-  });
-  form.onClose();
-  expect(onAfterSubmit).toHaveBeenCalledExactlyOnceWith({
-    ...data,
-    feedbackId: "123",
-    comment: "",
-  });
-});
+test.each([200, 204])(
+  "a handlers.reply override keeps the saved ID on an empty HTTP %i update",
+  async (status) => {
+    const post = vi
+      .spyOn(HttpClient.prototype, "post")
+      .mockImplementation(async () => Response.json({ success: true }));
+    const { form, onAfterSubmit } = await openTestForm("override");
+    post
+      .mockResolvedValueOnce(Response.json({ feedbackId: "123" }))
+      .mockResolvedValueOnce(new Response(null, { status }));
+    await form.onScoreSubmit({ question: data.question, score: 2 });
+    await form.onScoreSubmit({ question: data.question, score: 4 });
+    expect(post.mock.lastCall![0].body).toMatchObject({
+      feedbackId: "123",
+      score: 4,
+    });
+    form.onClose();
+    expect(onAfterSubmit).toHaveBeenCalledExactlyOnceWith({
+      ...data,
+      feedbackId: "123",
+      comment: "",
+    });
+  },
+);
 
 test("a failed handlers.reply override cannot replace a saved rating on close", async () => {
   const post = vi
