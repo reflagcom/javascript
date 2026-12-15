@@ -132,6 +132,37 @@ test.each(["Send", "close"])(
 );
 
 test.each(["Send", "close"])(
+  "%s keeps the ID used by an acknowledged update when an older save finishes last",
+  async (action) => {
+    const second = deferred<Response>();
+    const post = vi
+      .spyOn(HttpClient.prototype, "post")
+      .mockResolvedValueOnce(Response.json({ feedbackId: "A" }))
+      .mockImplementationOnce(() => second.promise)
+      .mockResolvedValueOnce(new Response(""))
+      .mockResolvedValueOnce(Response.json({ success: true }));
+    const { form, onAfterSubmit } = await openTestForm("manual");
+    const first = form.onScoreSubmit({ question: data.question, score: 2 });
+    const pending = form.onScoreSubmit({ question: data.question, score: 3 });
+    await first;
+    await form.onScoreSubmit({ question: data.question, score: 4 });
+    expect(post.mock.calls[2]![0].body.feedbackId).toBe("A");
+    second.resolve(Response.json({ feedbackId: "B" }));
+    await pending;
+    if (action === "Send") {
+      await form.onSubmit(data);
+      expect(post.mock.calls[3]![0].body.feedbackId).toBe("A");
+    }
+    form.onClose();
+    expect(onAfterSubmit).toHaveBeenCalledExactlyOnceWith({
+      ...data,
+      feedbackId: "A",
+      comment: action === "Send" ? data.comment : "",
+    });
+  },
+);
+
+test.each(["Send", "close"])(
   "a throwing callback cannot interrupt %s or cause a second notification",
   async (action) => {
     const error = new Error("callback failed");

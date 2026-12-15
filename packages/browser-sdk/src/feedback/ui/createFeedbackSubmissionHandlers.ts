@@ -43,16 +43,21 @@ export function createFeedbackSubmissionHandlers(
       pendingScores++;
       setScoreState("submitting");
       try {
-        const result = await options.onScoreSubmit({ ...data, feedbackId });
+        const sentId = feedbackId;
+        const result = await options.onScoreSubmit({
+          ...data,
+          feedbackId: sentId,
+        });
         // Responses can arrive out of order. An update may acknowledge the
         // latest rating without returning the ID from an earlier save.
         if (request > latestSaved) {
           latestSaved = request;
           savedScore = data;
         }
-        if (result.feedbackId && request > latestId) {
+        const savedId = result.feedbackId || sentId;
+        if (savedId && request > latestId) {
           latestId = request;
-          feedbackId = result.feedbackId;
+          feedbackId = savedId;
         }
       } catch (error) {
         if (request === latestRequest) throw error;
