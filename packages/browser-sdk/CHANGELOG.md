@@ -1,5 +1,13 @@
 # @reflag/browser-sdk
 
+## 2.1.1
+
+### Patch Changes
+
+- 64aa0ca: Call `onAfterSubmit` once per feedback form, including when a user saves a score and closes without pressing Send. Closing after Send does not repeat the callback, and closing during a save waits for it to finish. Close-only callbacks include the latest saved score and an empty comment, never an unsubmitted comment draft. Replacing a form also closes the previous response. Applies to both automated surveys and manually requested feedback.
+- 64aa0ca: Treat unsuccessful feedback form submissions as errors instead of showing success and invoking `onAfterSubmit` with unsaved feedback. Applies to manual and automated forms, and allows retrying Send.
+- 64aa0ca: Use `fetch` keepalive for feedback submissions so the browser can finish sending them during navigation. Large submissions and requests over the SDK's keepalive limits still use normal fetch. This does not guarantee delivery or run callbacks after the page unloads.
+
 ## 2.1.0
 
 ### Minor Changes
