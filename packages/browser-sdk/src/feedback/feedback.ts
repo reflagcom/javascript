@@ -263,6 +263,16 @@ export async function feedback(
   return res;
 }
 
+/** An update can acknowledge the score without returning a new ID. */
+export async function readScoreResponse(
+  response: Response | undefined,
+  previousId?: string,
+) {
+  if (!response?.ok) throw new Error(FEEDBACK_SUBMIT_ERROR);
+  const result = response.status === 204 ? undefined : await response.json();
+  return { feedbackId: result?.feedbackId ?? previousId };
+}
+
 export class AutoFeedback {
   private initialized = false;
   private sseChannel: AblySSEChannel | null = null;
@@ -359,8 +369,6 @@ export class AutoFeedback {
     message: FeedbackPrompt,
     completionHandler: FeedbackPromptCompletionHandler,
   ) {
-    let feedbackId: string | undefined = undefined;
-
     await this.feedbackPromptEvent({
       promptId: message.promptId,
       featureId: message.featureId,
@@ -369,9 +377,12 @@ export class AutoFeedback {
       userId,
     });
 
-    const submitReply = async (reply: FeedbackPromptReply) => {
+    const submitReply = async (
+      reply: FeedbackPromptReply,
+      feedbackId?: string,
+    ) => {
       const feedbackPayload = {
-        feedbackId: feedbackId,
+        feedbackId,
         featureId: message.featureId,
         userId,
         companyId: reply.companyId,
@@ -418,12 +429,11 @@ export class AutoFeedback {
           key: message.featureId,
           title: message.question,
           onScoreSubmit: async (data) => {
-            const res = await replyCallback(data);
-            feedbackId = res.feedbackId;
-            return { feedbackId: res.feedbackId };
+            const res = await submitReply(data, data.feedbackId);
+            return readScoreResponse(res, data.feedbackId);
           },
           onSubmit: async (data) => {
-            const res = await submitReply(data);
+            const res = await submitReply(data, data.feedbackId);
             if (!res?.ok) throw new Error(FEEDBACK_SUBMIT_ERROR);
           },
           onDismiss: () => replyCallback(null),

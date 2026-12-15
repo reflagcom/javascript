@@ -566,6 +566,30 @@ for (const source of ["widget", "prompt"] as const) {
       await expect.poll(() => submissions(page)).toEqual([saved]);
     });
 
+    test("keeps an acknowledged score without an ID when a later save fails", async ({
+      page,
+    }) => {
+      await page.route(`${API_HOST}/feedback`, (route) =>
+        route.request().postDataJSON().score === 4
+          ? route.fulfill({ json: { success: true } })
+          : route.fulfill({ status: 500, json: { message: "Unavailable" } }),
+      );
+      const container = await getOpenedWidgetContainer(page, {}, source);
+      await setScore(container, 4);
+      await expect(
+        container.getByText(DEFAULT_TRANSLATIONS.ScoreStatusReceived),
+      ).toHaveCSS("opacity", "1");
+      await setScore(container, 2);
+      await expect(container.locator(".error")).toBeVisible();
+      await expect(
+        container.locator(".form-expanded-content button"),
+      ).toBeEnabled();
+      await container.locator(".dialog .close").click();
+      await expect
+        .poll(() => submissions(page))
+        .toEqual([{ question: "baz", score: 4, comment: "" }]);
+    });
+
     test("closing after a failed Send reports only the saved score", async ({
       page,
     }) => {

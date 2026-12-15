@@ -9,6 +9,7 @@ import {
   Feedback,
   feedback,
   FeedbackOptions,
+  readScoreResponse,
   RequestFeedbackData,
   RequestFeedbackOptions,
 } from "./feedback/feedback";
@@ -1110,18 +1111,12 @@ export class ReflagClient {
         onClose: options.onClose,
         onDismiss: options.onDismiss,
         onAfterSubmit: options.onAfterSubmit,
-        onScoreSubmit: async (data) => {
-          const res = await this.feedback({
-            ...feedbackData,
-            ...data,
-          });
-
-          if (res) {
-            const json = await res.json();
-            return { feedbackId: json.feedbackId };
-          }
-          return { feedbackId: undefined };
-        },
+        onScoreSubmit: this.config.offline
+          ? undefined
+          : async (data) => {
+              const res = await this.feedback({ ...feedbackData, ...data });
+              return readScoreResponse(res, data.feedbackId);
+            },
         onSubmit: async (data) => {
           const res = await this.feedback({
             ...feedbackData,

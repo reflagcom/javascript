@@ -68,14 +68,21 @@ export const FeedbackDialog: FunctionComponent<FeedbackDialogProps> = ({
     [autoClose, feedbackId, onSubmit],
   );
 
+  const latestScoreRequest = useRef(0);
   const submitScore = useCallback(
     async (data: Omit<FeedbackScoreSubmission, "feedbackId">) => {
-      if (onScoreSubmit !== undefined) {
-        setScoreState("submitting");
-
+      if (!onScoreSubmit) return;
+      const request = ++latestScoreRequest.current;
+      setScoreState("submitting");
+      try {
         const res = await onScoreSubmit({ ...data, feedbackId });
+        if (request !== latestScoreRequest.current) return;
         setFeedbackId(res.feedbackId);
         setScoreState("submitted");
+      } catch (error) {
+        if (request !== latestScoreRequest.current) return;
+        setScoreState("idle");
+        throw error;
       }
     },
     [feedbackId, onScoreSubmit],

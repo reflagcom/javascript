@@ -33,7 +33,7 @@ export function withFeedbackSubmissionCallback(
           pendingSubmissions++;
           try {
             const result = await onScoreSubmit(data);
-            if (result.feedbackId && submission > savedScoreSubmission) {
+            if (submission > savedScoreSubmission) {
               savedScoreSubmission = submission;
               feedback = {
                 ...data,

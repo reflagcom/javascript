@@ -146,6 +146,7 @@ export const FeedbackForm: FunctionComponent<FeedbackFormProps> = ({
     openWithCommentVisible,
     hasRating,
     status,
+    error,
   ]);
 
   return (
@@ -182,10 +183,15 @@ export const FeedbackForm: FunctionComponent<FeedbackFormProps> = ({
               t={t}
               onChange={async (e) => {
                 setHasRating(true);
-                await onScoreSubmit({
-                  question,
-                  score: Number(e.currentTarget.value),
-                });
+                setError("");
+                try {
+                  await onScoreSubmit({
+                    question,
+                    score: Number(e.currentTarget.value),
+                  });
+                } catch {
+                  setError(FEEDBACK_SUBMIT_ERROR);
+                }
               }}
             />
 
@@ -238,6 +244,7 @@ const ScoreStatus: FunctionComponent<{
 
   useEffect(() => {
     if (scoreState === "idle") {
+      setHasBeenSubmitted(false);
       setLoadingTimeElapsed(false);
       return;
     }
