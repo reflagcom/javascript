@@ -20,6 +20,13 @@ import {
     FlagValueTargetingToJSON,
     FlagValueTargetingToJSONTyped,
 } from './FlagValueTargeting';
+import type { EffectiveFlagRule } from './EffectiveFlagRule';
+import {
+    EffectiveFlagRuleFromJSON,
+    EffectiveFlagRuleFromJSONTyped,
+    EffectiveFlagRuleToJSON,
+    EffectiveFlagRuleToJSONTyped,
+} from './EffectiveFlagRule';
 
 /**
  * Flag targeting information and its audience
@@ -37,16 +44,37 @@ export interface FlagTargeting {
      */
     version: number;
     /**
+     * Authored targeting mode. Saved specific targets are inactive when this is none and are not required when it is everyone.
+     * @type {string}
+     */
+    targetingMode: FlagTargetingTargetingModeEnum;
+    /**
+     * Compiled runtime enable rules, including active opt-ins, with segment and flag references resolved. Rules are evaluated independently (OR), not as one combined rule. Empty for No one, archived flags, or a configuration with no enable rules. Uses the same authored snapshot as version; does not guarantee SDK propagation or reproduce a live SDK context.
+     * @type {Array<EffectiveFlagRule>}
+     */
+    effectiveRules: Array<EffectiveFlagRule>;
+    /**
      * Last time the targeting was updated
      * @type {Date}
      */
     updatedAt: Date;
     /**
-     * The flag targeting for each value
+     * Saved explicit assignments, preserved even when inactive. Use targetingMode and effectiveRules to interpret effective targeting, not list membership alone.
      * @type {{ [key: string]: FlagValueTargeting; }}
      */
     specificTargets: { [key: string]: FlagValueTargeting; };
 }
+
+
+/**
+ */
+export const FlagTargetingTargetingModeEnum = {
+    None: 'none',
+    Some: 'some',
+    Everyone: 'everyone'
+} as const;
+export type FlagTargetingTargetingModeEnum = typeof FlagTargetingTargetingModeEnum[keyof typeof FlagTargetingTargetingModeEnum];
+
 
 /**
  * Check if a given object implements the FlagTargeting interface.
@@ -54,6 +82,8 @@ export interface FlagTargeting {
 export function instanceOfFlagTargeting(value: object): value is FlagTargeting {
     if (!('flagKey' in value) || value['flagKey'] === undefined) return false;
     if (!('version' in value) || value['version'] === undefined) return false;
+    if (!('targetingMode' in value) || value['targetingMode'] === undefined) return false;
+    if (!('effectiveRules' in value) || value['effectiveRules'] === undefined) return false;
     if (!('updatedAt' in value) || value['updatedAt'] === undefined) return false;
     if (!('specificTargets' in value) || value['specificTargets'] === undefined) return false;
     return true;
@@ -71,6 +101,8 @@ export function FlagTargetingFromJSONTyped(json: any, ignoreDiscriminator: boole
         
         'flagKey': json['flagKey'],
         'version': json['version'],
+        'targetingMode': json['targetingMode'],
+        'effectiveRules': ((json['effectiveRules'] as Array<any>).map(EffectiveFlagRuleFromJSON)),
         'updatedAt': (new Date(json['updatedAt'])),
         'specificTargets': (mapValues(json['specificTargets'], FlagValueTargetingFromJSON)),
     };
@@ -89,6 +121,8 @@ export function FlagTargetingToJSONTyped(value?: FlagTargeting | null, ignoreDis
         
         'flagKey': value['flagKey'],
         'version': value['version'],
+        'targetingMode': value['targetingMode'],
+        'effectiveRules': ((value['effectiveRules'] as Array<any>).map(EffectiveFlagRuleToJSON)),
         'updatedAt': value['updatedAt'].toISOString(),
         'specificTargets': (mapValues(value['specificTargets'], FlagValueTargetingToJSON)),
     };

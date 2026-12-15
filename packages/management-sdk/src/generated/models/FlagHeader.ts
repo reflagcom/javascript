@@ -20,6 +20,13 @@ import {
     StageHeaderToJSON,
     StageHeaderToJSONTyped,
 } from './StageHeader';
+import type { FlagType } from './FlagType';
+import {
+    FlagTypeFromJSON,
+    FlagTypeFromJSONTyped,
+    FlagTypeToJSON,
+    FlagTypeToJSONTyped,
+} from './FlagType';
 import type { ReflagUserHeader } from './ReflagUserHeader';
 import {
     ReflagUserHeaderFromJSON,
@@ -48,6 +55,11 @@ export interface FlagHeader {
      * @type {string}
      */
     name: string;
+    /**
+     * 
+     * @type {FlagType}
+     */
+    flagType: FlagType;
     /**
      * Flag description
      * @type {string}
@@ -120,6 +132,8 @@ export interface FlagHeader {
     lastTrackAt?: string;
 }
 
+
+
 /**
  * Check if a given object implements the FlagHeader interface.
  */
@@ -127,6 +141,7 @@ export function instanceOfFlagHeader(value: object): value is FlagHeader {
     if (!('id' in value) || value['id'] === undefined) return false;
     if (!('key' in value) || value['key'] === undefined) return false;
     if (!('name' in value) || value['name'] === undefined) return false;
+    if (!('flagType' in value) || value['flagType'] === undefined) return false;
     if (!('archived' in value) || value['archived'] === undefined) return false;
     if (!('stale' in value) || value['stale'] === undefined) return false;
     if (!('permanent' in value) || value['permanent'] === undefined) return false;
@@ -148,6 +163,7 @@ export function FlagHeaderFromJSONTyped(json: any, ignoreDiscriminator: boolean)
         'id': json['id'],
         'key': json['key'],
         'name': json['name'],
+        'flagType': FlagTypeFromJSON(json['flagType']),
         'description': json['description'] == null ? undefined : json['description'],
         'stage': json['stage'] == null ? undefined : StageHeaderFromJSON(json['stage']),
         'owner': json['owner'] == null ? undefined : ReflagUserHeaderFromJSON(json['owner']),
@@ -179,6 +195,7 @@ export function FlagHeaderToJSONTyped(value?: FlagHeader | null, ignoreDiscrimin
         'id': value['id'],
         'key': value['key'],
         'name': value['name'],
+        'flagType': FlagTypeToJSON(value['flagType']),
         'description': value['description'],
         'stage': StageHeaderToJSON(value['stage']),
         'owner': ReflagUserHeaderToJSON(value['owner']),

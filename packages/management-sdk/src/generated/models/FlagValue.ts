@@ -14,7 +14,7 @@
 
 
 /**
- * The value of the flag served to the audience.
+ * The saved explicit value for the audience; does not imply that targeting is active.
  */
 export const FlagValue = {
     True: 'true'

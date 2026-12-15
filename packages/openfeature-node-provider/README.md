@@ -34,7 +34,7 @@ If you have been using the Bucket SDKs, the following list will help you migrate
 ## Usage
 
 The provider uses the [Reflag Node.js SDK](https://docs.reflag.com/quickstart/supported-languages-frameworks/node.js-sdk).
-The available options can be found in the [Reflag Node.js SDK](https://github.com/reflagcom/javascript/tree/main/packages/node-sdk#initialization-options).
+The available options can be found in the [Reflag Node.js SDK](https://github.com/reflagcom/javascript/tree/main/packages/node-sdk#configuration).
 
 ### Example using the default configuration
 
@@ -66,58 +66,35 @@ const enterpriseFlagEnabled = await client.getBooleanValue(
 );
 ```
 
-## Feature resolution methods
+## Flag resolution methods
 
-The Reflag OpenFeature Provider implements the OpenFeature evaluation interface for different value types. Each method handles the resolution of flags according to the OpenFeature specification.
-
-### Common behavior
-
-All resolution methods share these behaviors:
-
-- Return default value with `PROVIDER_NOT_READY` if client is not initialized,
-- Return default value with `FLAG_NOT_FOUND` if flag doesn't exist,
-- Return default value with `ERROR` if there was a type mismatch,
-- Return evaluated value with `TARGETING_MATCH` on successful resolution.
-
-### Type-Specific Methods
-
-#### Boolean Resolution
+The provider reads flags with Reflag SDK v2. Boolean flags resolve with `getBooleanValue()`. Multivariate flags resolve with the method that matches their value's JSON type.
 
 ```ts
-client.getBooleanValue("my-flag", false);
+client.getBooleanValue("huddles", false); // a Boolean flag
+client.getStringValue("model", "quick"); // a multivariate flag with string values
+client.getNumberValue("max-participants", 10); // ... with number values
+client.getObjectValue("huddle-settings", { maxParticipants: 10 }); // ... with object or array values
 ```
 
-Returns the flags's enabled state. This is the most common use case for flags.
+All methods:
 
-#### String Resolution
+- return the flag's value with `TARGETING_MATCH`;
+- return your default with `DEFAULT` if the flag has no value;
+- return your default with `FLAG_NOT_FOUND` if the flag doesn't exist;
+- return your default with `TYPE_MISMATCH` if the value has a different JSON type from your default. Pass `null` to `getObjectValue()` to accept any JSON value;
+- return your default with `PROVIDER_NOT_READY` before the provider is initialized.
 
-```ts
-client.getStringValue("my-flag", "default");
-```
+Each evaluation records one check in Reflag.
 
-Returns the flags's remote config key (also known as "variant"). Useful for multi-variate use cases.
+## Migrating from provider 1.x
 
-#### Number Resolution
+Version 2 of the provider uses Reflag SDK v2 instead of v1.
 
-```ts
-client.getNumberValue("my-flag", 0);
-```
-
-Not directly supported by Reflag. Use `getObjectValue` instead for numeric configurations.
-
-#### Object Resolution
-
-```ts
-// works for any type:
-client.getObjectValue("my-flag", { defaultValue: true });
-client.getObjectValue("my-flag", "string-value");
-client.getObjectValue("my-flag", 199);
-```
-
-Returns the flag's remote config payload with type validation. This is the most flexible method,
-allowing for complex configuration objects or simple types.
-
-The object resolution performs runtime type checking between the default value and the flag payload to ensure type safety.
+- `getStringValue()` and `getObjectValue()` read a multivariate flag's value instead of a Boolean flag's Remote config key and payload. Move Remote config to a multivariate flag first. See [Migrating from Remote config](https://docs.reflag.com/product-handbook/multivariate-flags#migrating-from-remote-config).
+- `getNumberValue()` now works for multivariate flags with number values.
+- A Boolean read of a multivariate flag returns your default with `TYPE_MISMATCH`.
+- The `fallbackFlags` option is removed. See the SDK v2 [migration guide](https://docs.reflag.com/supported-languages/migrating-from-v1).
 
 ## Translating Evaluation Context
 

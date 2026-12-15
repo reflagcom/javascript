@@ -2,7 +2,7 @@
 
 Node.js, JavaScript/TypeScript client for [Reflag.com](https://reflag.com).
 
-Reflag supports flag toggling, tracking flag usage, collecting feedback on features, and [remotely configuring flags](#remote-config).
+Reflag supports flag toggling, tracking flag usage, collecting feedback on features, and [multivariate flags](#multivariate-flags) that return strings, numbers or JSON objects.
 
 ## Installation
 
@@ -83,8 +83,8 @@ reflagClient.initialize().then(() => {
 });
 ```
 
-Once the client is initialized, you can obtain flags along with the `isEnabled`
-status to indicate whether the flag is targeted for this user/company:
+Once the client is initialized, you can obtain a flag's value, which for a
+Boolean flag indicates whether the flag is targeted for this user/company:
 
 > [!IMPORTANT]
 > If `user.id` is not given, the whole `user` object is ignore. Similarly, without `company.id` the `company` object is ignored.
@@ -106,17 +106,20 @@ const boundClient = reflagClient.bindClient({
 });
 
 // get the huddle flag using company, user and custom context to
-// evaluate the targeting.
-const { isEnabled, track, config } = boundClient.getFlag("huddle");
+// evaluate the targeting. Returns `true` or `false`.
+const isEnabled = boundClient.getFlag("huddle");
 
 if (isEnabled) {
   // this is your flag gated code ...
-  // send an event when the flag is used:
-  track();
+  // send an event when the flag is used. By default Reflag expects
+  // event names to align with the flag keys:
+  boundClient.track("huddle");
 
-  if (config?.key === "zoom") {
-    // this code will run if a given remote configuration
-    // is set up.
+  // read a multivariate flag by passing a default. The default is
+  // returned if the flag is missing or has a different type.
+  const provider = boundClient.getFlag("huddle-provider", "meet");
+  if (provider === "zoom") {
+    // this code will run if the flag's value is "zoom"
   }
 
   // CAUTION: if you plan to use the event for automated feedback surveys
@@ -126,14 +129,18 @@ if (isEnabled) {
 }
 ```
 
-You can also use the `getFlags()` method which returns a map of all flags:
+With the root client, pass the context as the first argument instead: `reflagClient.getFlag(context, "huddle")`.
+
+You can also use the `getFlags()` method which returns a map of all flag values:
 
 ```typescript
 // get the current flags (uses company, user and custom context to
 // evaluate the flags).
 const flags = boundClient.getFlags();
-const bothEnabled = flags.huddle?.isEnabled && flags.voiceHuddle?.isEnabled;
+const bothEnabled = flags.huddle === true && flags.voiceHuddle === true;
 ```
+
+Each `getFlag()` read records a `check` event, and `getFlags()` records one for every flag it returns.
 
 ## High performance flag targeting
 
@@ -178,7 +185,7 @@ This behavior is built in and does not currently require configuration.
 
 ### Flag definitions
 
-Flag definitions include the rules needed to determine which flags should be enabled and which config values should be applied to any given user/company.
+Flag definitions include the rules needed to determine which flags should be enabled and which values should be applied to any given user/company.
 Flag definitions are automatically fetched when calling `initialize()`.
 They are then cached and refreshed in the background. Ordinary refreshes use
 ETags to avoid downloading unchanged definitions. A `304 Not Modified` response
@@ -200,14 +207,14 @@ import fs from "fs";
 
 const client = new ReflagClient();
 
-const flagDefs = await client.getFlagDefinitions();
-// [{
-//   key: "huddle",
-//   description: "Live voice conversations with colleagues."
-//   flag: { ... }
-//   config: { ... }
-// }]
+const flagDefs = client.getFlagDefinitions();
+// {
+//   flags: [{ key: "huddle", ... }],
+//   segments: [...]
+// }
 ```
+
+`getFlagDefinitions()` returns the flags together with the segments their rules refer to.
 
 ### Fallback provider
 
@@ -215,7 +222,7 @@ const flagDefs = await client.getFlagDefinitions();
 
 > [!NOTE]
 >
-> `fallbackFlags` is deprecated. Prefer `flagsFallbackProvider` for startup fallback and outage recovery.
+> `fallbackFlags` has been removed. Use `flagsFallbackProvider` for startup fallback and outage recovery, and pass a default to each read.
 > `flagsFallbackProvider` is not used in offline mode.
 
 #### How it works
@@ -257,7 +264,7 @@ You can access the built-in providers through the `fallbackProviders` namespace:
 
 ##### Static provider
 
-If you just want a fixed fallback copy of simple enabled/disabled flags, you can provide a static map:
+If you just want a fixed fallback copy of flag values, you can provide a static map. Values can be Booleans or any JSON value:
 
 ```typescript
 import { ReflagClient, fallbackProviders } from "@reflag/node-sdk";
@@ -268,6 +275,7 @@ const client = new ReflagClient({
     flags: {
       huddle: true,
       "smart-summaries": false,
+      "huddle-provider": "zoom",
     },
   }),
 });
@@ -292,13 +300,21 @@ await client.initialize();
 
 The file provider stores one snapshot file per environment in the configured
 `directory`, using the filename
-`flags-fallback-<secretKeyHash.slice(0, 16)>.json`.
+`flags-fallback-v2-<secretKeyHash.slice(0, 16)>.json`. Writers sharing the same file
+use a sibling `<snapshot>.lock` directory to check the stored `flagStateVersion` before
+replacing the snapshot. If a process crashes and leaves the lock behind, stop writers
+before removing that directory. Readers can still load the last complete snapshot.
 
 ##### Redis provider
 
 The built-in Redis provider creates a Redis client automatically when omitted and uses `REDIS_URL` from the environment. It stores snapshots under the configured `keyPrefix` and appends the first 16 characters of the secret key hash to that prefix.
 
-Without a `keyPrefix` set, it will default to the key `reflag:flags-fallback:<secretKeyHash.slice(0, 16)>`. When you provide a custom `keyPrefix`, any trailing `:` is trimmed before the hash suffix is appended.
+Without a `keyPrefix` set, it will default to the key `reflag:flags-fallback:v2:<secretKeyHash.slice(0, 16)>`. When you provide a custom `keyPrefix`, any trailing `:` is trimmed before `:v2:` and the hash suffix are appended.
+
+The SDK reads and validates the stored snapshot before comparing `flagStateVersion`.
+The SDK-created Redis client uses a Lua script to write only if the stored value is
+still the one it read, and retries if another writer changed it. This requires `EVAL`,
+`GET`, and `SET` permissions.
 
 ```typescript
 import { ReflagClient, fallbackProviders } from "@reflag/node-sdk";
@@ -311,11 +327,28 @@ const client = new ReflagClient({
 await client.initialize();
 ```
 
+If you pass an existing Redis client without an `eval` adapter, the provider uses
+`get` and `set`. It checks the stored version before writing, but another writer can
+update the key between those two commands. To make saves atomic, pass an `eval`
+adapter that returns the script result. For example, ioredis takes the key count,
+followed by the keys and arguments:
+
+```typescript
+import { fallbackProviders } from "@reflag/node-sdk";
+
+// ioredisClient is your existing ioredis connection.
+const flagsFallbackProvider = fallbackProviders.redis({
+  client: ioredisClient,
+  eval: (script, { keys, arguments: args }) =>
+    ioredisClient.eval(script, keys.length, ...keys, ...args),
+});
+```
+
 ##### S3 provider
 
-The built-in S3 provider works out of the box using the AWS SDK's default credential chain and region resolution. It stores the snapshot object under the configured `keyPrefix` and uses the filename `flags-fallback-<secretKeyHash.slice(0, 16)>.json`.
+The built-in S3 provider works out of the box using the AWS SDK's default credential chain and region resolution. It stores the snapshot object under the configured `keyPrefix` and uses the filename `flags-fallback-v2-<secretKeyHash.slice(0, 16)>.json`.
 
-Without a `keyPrefix` set, it will default to the object key `reflag/flags-fallback/flags-fallback-<secretKeyHash.slice(0, 16)>.json`. When you provide a custom `keyPrefix`, any trailing `/` is trimmed before the filename is appended.
+Without a `keyPrefix` set, it will default to the object key `reflag/flags-fallback/flags-fallback-v2-<secretKeyHash.slice(0, 16)>.json`. When you provide a custom `keyPrefix`, any trailing `/` is trimmed before the filename is appended.
 
 ```typescript
 import { ReflagClient, fallbackProviders } from "@reflag/node-sdk";
@@ -332,9 +365,9 @@ await client.initialize();
 
 ##### GCS provider
 
-The built-in GCS provider works out of the box using Google Cloud's default application credentials. It stores the snapshot object under the configured `keyPrefix` and uses the filename `flags-fallback-<secretKeyHash.slice(0, 16)>.json`.
+The built-in GCS provider works out of the box using Google Cloud's default application credentials. It stores the snapshot object under the configured `keyPrefix` and uses the filename `flags-fallback-v2-<secretKeyHash.slice(0, 16)>.json`.
 
-Without a `keyPrefix` set, it will default to the object key `reflag/flags-fallback/flags-fallback-<secretKeyHash.slice(0, 16)>.json`. When you provide a custom `keyPrefix`, any trailing `/` is trimmed before the filename is appended.
+Without a `keyPrefix` set, it will default to the object key `reflag/flags-fallback/flags-fallback-v2-<secretKeyHash.slice(0, 16)>.json`. When you provide a custom `keyPrefix`, any trailing `/` is trimmed before the filename is appended.
 
 ```typescript
 import { ReflagClient, fallbackProviders } from "@reflag/node-sdk";
@@ -348,6 +381,8 @@ const client = new ReflagClient({
 
 await client.initialize();
 ```
+
+The `v2` in these names keeps v2 snapshots apart from v1 snapshots, which use a different format. A v1 snapshot isn't read by the v2 SDK, so after upgrading, run once with a working Reflag connection to save a v2 snapshot.
 
 #### Testing fallback startup locally
 
@@ -406,20 +441,25 @@ const bootstrappedState = client.getFlagsForBootstrap({
 // Pass this data to your client-side application
 console.log(bootstrappedState);
 // {
+//   protocolVersion: 2,
 //   context: { ... },
 //   flags: {
-//     "huddle": {
-//       "key": "huddle",
-//       "isEnabled": true,
-//       "config": {
-//         "key": "enhanced",
-//         "payload": { "maxParticipants": 50, "videoQuality": "hd" },
-//       }
+//     "huddle-settings": {
+//       "value": { "maxParticipants": 50, "videoQuality": "hd" },
+//       "variantKey": "enhanced",
+//       "sourceVersionId": "example-version",
+//       "resolved": true,
+//       "ruleResults": [{ "ruleId": "example-rule", "matched": true }],
+//       "errors": []
 //     }
 //   },
 //   flagStateVersion: 42
 // }
 ```
+
+`getFlagsForBootstrap()` only includes flags that are marked as not secret (`secret: false`). Secret flags can still be read on the server, including by public flags that depend on them. The result includes the full context you pass in, so every user, company and other attribute in it is visible to the browser. Bootstrap with a context that contains only what the client may see.
+
+The bootstrap data works with the v2 Browser, React, React Native and Vue SDKs. v1 client SDKs can't read it.
 
 You can also use a bound client for simpler API:
 
@@ -434,14 +474,16 @@ const bootstrappedState = boundClient.getFlagsForBootstrap();
 
 ### Key differences from `getFlags()`
 
-- **Raw data**: Returns plain objects without `track()` functions, making them JSON serializable
+- **Bootstrap data**: Returns JSON-safe flag values and the metadata needed to record checks in the client, without the full evaluation trace
+- **Public flags only**: Leaves out flags that aren't marked `secret: false`
+- **No checks**: Doesn't record `check` events
 - **Context included**: Returns both the evaluated flags and the context used for evaluation
 - **Version included**: Returns `flagStateVersion` when known so bootstrapped clients can avoid redundant live-update refreshes
 - **Bootstrapping focus**: Designed specifically for passing data to client-side applications
 
 ## Edge-runtimes like Cloudflare Workers
 
-To use the Reflag NodeSDK with Cloudflare workers, set the `node_compat` flag [in your wrangler file](https://developers.cloudflare.com/workers/runtime-apis/nodejs/#get-started).
+To use the Reflag NodeSDK with Cloudflare workers, set the `nodejs_compat` compatibility flag [in your wrangler file](https://developers.cloudflare.com/workers/runtime-apis/nodejs/#get-started).
 
 Instead of using `ReflagClient`, use `EdgeClient` and make sure you call `ctx.waitUntil(reflag.flush());` before returning from your worker function.
 
@@ -456,9 +498,12 @@ export default {
     // initialize the client and wait for it to complete
     // if the client was initialized on a previous invocation, this is a no-op.
     await reflag.initialize();
+    // get the user and company from the request in a real app
+    const userId = "user-1";
+    const companyId = "company-1";
     const flags = reflag.getFlags({
-      user: { id: "userId" },
-      company: { id: "companyId" },
+      user: { id: userId },
+      company: { id: companyId },
     });
 
     // ensure all events are flushed and any requests to refresh the flag cache
@@ -488,19 +533,22 @@ fallback behavior:
 1. **Flag Evaluation Failures**:
 
    ```typescript
-   const { isEnabled } = client.getFlag("my-flag");
+   const isEnabled = client.getFlag(context, "my-flag");
    // If flag evaluation fails, isEnabled will be false
+
+   const limit = client.getFlag(context, "my-limit", 10);
+   // If flag evaluation fails, limit will be the default, 10
    ```
 
 2. **Network Errors**:
 
    ```typescript
    // Network errors during tracking are logged but don't affect your application
-   const { isEnabled, track } = client.getFlag("my-flag");
-   if (isEnabled) {
+   const boundClient = client.bindClient(context);
+   if (boundClient.getFlag("my-flag")) {
      // network errors are caught internally and logged and never bubbled up to your application
      // no need to try/catch around "track" or "getFlag"
-     await track();
+     await boundClient.track("my-flag");
    }
    ```
 
@@ -544,32 +592,32 @@ const client = new ReflagClient({
 });
 ```
 
-## Remote config
+## Multivariate flags
 
-Remote config is a dynamic and flexible approach to configuring flag behavior outside of your app – without needing to re-deploy it.
+Multivariate flags are a dynamic and flexible approach to configuring flag behavior outside of your app – without needing to re-deploy it.
 
-Similar to `isEnabled`, each flag has a `config` property. This configuration is managed from within Reflag.
-It is managed similar to the way access to flags is managed, but instead of the binary `isEnabled` you can have
-multiple configuration values which are given to different user/companies.
+Instead of a Boolean, a multivariate flag returns one of several values, which can be strings, numbers or JSON objects. The values are managed from within Reflag, similar to the way access to flags is managed, and different users/companies can get different values.
+
+Read a multivariate flag by passing a default. The default sets the return type:
 
 ```ts
-const flags = reflagClient.getFlags();
-// {
-//   huddle: {
-//     isEnabled: true,
-//     targetingVersion: 42,
-//     config: {
-//       key: "gpt-3.5",
-//       payload: { maxTokens: 10000, model: "gpt-3.5-beta1" }
-//     }
-//   }
-// }
+reflagClient.getFlag(context, "model", "quick"); // string
+reflagClient.getFlag(context, "limit", 10); // number
+reflagClient.getFlag(context, "assistant", {
+  maxTokens: 1000,
+  model: "gpt-3.5",
+});
+// { maxTokens: 10000, model: "gpt-3.5-beta1" }
+reflagClient.getFlag(context, "anything", null); // any JSON value
 ```
 
-`key` is mandatory for a config, but if a flag has no config or no config value was matched against the context, the `key` will be `undefined`. Make sure to check against this case when trying to use the configuration in your application. `payload` is an optional JSON value for arbitrary configuration needs.
+`getFlag()` returns the default if the flag is missing or has a different JSON type, such as a string instead of a number, so make sure your default is a value your application can use. Pass `null` to accept any JSON value, then check its type before using it. The SDK doesn't check object fields or fill in missing fields from your default.
 
-Just as `isEnabled`, accessing `config` on the object returned by `getFlags` does not automatically
-generate a `check` event, contrary to the `config` property on the object returned by `getFlag`.
+Without a default, `getFlag()` expects a Boolean and returns `false` if the flag is missing or isn't a Boolean.
+
+Just as Boolean flags, each `getFlag()` read of a multivariate flag automatically generates a `check` event.
+
+Remote config from v1 isn't converted automatically. Move each remote config to a multivariate flag; see [Migrating from v1](#migrating-from-v1).
 
 ## Configuring
 
@@ -578,17 +626,17 @@ a configuration file on disk or by passing options to the `ReflagClient`
 constructor. By default, the SDK searches for `reflag.config.json` in the
 current working directory.
 
-| Option                  | Type                                  | Description                                                                                                                                                                                                                                         | Env Var                                     |
-| ----------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `secretKey`             | string                                | The secret key used for authentication with Reflag's servers.                                                                                                                                                                                       | REFLAG_SECRET_KEY                           |
-| `logLevel`              | string                                | The log level for the SDK (e.g., `"DEBUG"`, `"INFO"`, `"WARN"`, `"ERROR"`). Default: `INFO`                                                                                                                                                         | REFLAG_LOG_LEVEL                            |
-| `offline`               | boolean                               | Operate in offline mode. Default: `false`, except in tests it will default to `true` based off of the `TEST` env. var. In offline mode the SDK does not fetch from Reflag and does not use `flagsFallbackProvider`.                                 | REFLAG_OFFLINE                              |
-| `apiBaseUrl`            | string                                | The base API URL for the Reflag servers.                                                                                                                                                                                                            | REFLAG_API_BASE_URL                         |
-| `flagOverrides`         | Record<string, boolean>               | An object specifying flag overrides for testing or local development. See [examples/express/app.test.ts](https://github.com/reflagcom/javascript/tree/main/packages/node-sdk/examples/express/app.test.ts) for how to use `flagOverrides` in tests. | REFLAG_FLAGS_ENABLED, REFLAG_FLAGS_DISABLED |
-| `flagsFallbackProvider` | `FlagsFallbackProvider`               | Optional provider used to load and save raw flag definitions for fallback startup when the initial live fetch fails. Available only through the constructor. Ignored in offline mode.                                                               | -                                           |
-| `flagsSyncMode`         | `"polling" \| "in-request" \| "push"` | Flag-definition sync mode. `push` subscribes to live updates, `polling` uses periodic background refresh, and `in-request` refreshes stale flags during request handling. Default: `"push"`.                                                        | -                                           |
-| `flagsPushUrl`          | string                                | Push endpoint used when `flagsSyncMode: "push"`. The SDK opens it as an authenticated streaming GET. Default: `https://front.reflag.com/sse/server`.                                                                                                | -                                           |
-| `configFile`            | string                                | Load this config file from disk. Default: `reflag.config.json`                                                                                                                                                                                      | REFLAG_CONFIG_FILE                          |
+| Option                  | Type                                  | Description                                                                                                                                                                                                                                                  | Env Var                                     |
+| ----------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| `secretKey`             | string                                | The secret key used for authentication with Reflag's servers.                                                                                                                                                                                                | REFLAG_SECRET_KEY                           |
+| `logLevel`              | string                                | The log level for the SDK (e.g., `"DEBUG"`, `"INFO"`, `"WARN"`, `"ERROR"`). Default: `INFO`                                                                                                                                                                  | REFLAG_LOG_LEVEL                            |
+| `offline`               | boolean                               | Operate in offline mode. Default: `false`, except when `NODE_ENV` is `test`, where it defaults to `true`. In offline mode the SDK does not fetch from Reflag and does not use `flagsFallbackProvider`.                                                       | REFLAG_OFFLINE                              |
+| `apiBaseUrl`            | string                                | The base API URL for the Reflag servers.                                                                                                                                                                                                                     | REFLAG_API_BASE_URL                         |
+| `flagOverrides`         | Record<string, JSON value>            | An object specifying flag values to override for testing or local development. See [examples/express/app.test.ts](https://github.com/reflagcom/javascript/tree/main/packages/node-sdk/examples/express/app.test.ts) for how to use `flagOverrides` in tests. | REFLAG_FLAGS_ENABLED, REFLAG_FLAGS_DISABLED |
+| `flagsFallbackProvider` | `FlagsFallbackProvider`               | Optional provider used to load and save raw flag definitions for fallback startup when the initial live fetch fails. Available only through the constructor. Ignored in offline mode.                                                                        | -                                           |
+| `flagsSyncMode`         | `"polling" \| "in-request" \| "push"` | Flag-definition sync mode. `push` subscribes to live updates, `polling` uses periodic background refresh, and `in-request` refreshes stale flags during request handling. Default: `"push"`.                                                                 | -                                           |
+| `flagsPushUrl`          | string                                | Push endpoint used when `flagsSyncMode: "push"`. The SDK opens it as an authenticated streaming GET. Default: `https://front.reflag.com/sse/server`.                                                                                                         | -                                           |
+| `configFile`            | string                                | Load this config file from disk. Default: `reflag.config.json`                                                                                                                                                                                               | REFLAG_CONFIG_FILE                          |
 
 > [!NOTE]
 >
@@ -599,24 +647,21 @@ current working directory.
 ```json
 {
   "secretKey": "...",
-  "logLevel": "warn",
+  "logLevel": "WARN",
   "offline": true,
   "apiBaseUrl": "https://proxy.slick-demo.com",
   "flagOverrides": {
     "huddles": true,
-    "voiceChat": { "isEnabled": false },
+    "voiceChat": false,
     "aiAssist": {
-      "isEnabled": true,
-      "config": {
-        "key": "gpt-4.0",
-        "payload": {
-          "maxTokens": 50000
-        }
-      }
+      "model": "gpt-4.0",
+      "maxTokens": 50000
     }
   }
 }
 ```
+
+Override values are the flag values themselves: `true`/`false` for Boolean flags, or any JSON value for multivariate flags.
 
 When using a `reflag.config.json` for local development, make sure you add it to your
 `.gitignore` file. You can also set these options directly in the `ReflagClient`
@@ -635,14 +680,16 @@ To get type checked flags, install the Reflag CLI:
 npm i --save-dev @reflag/cli
 ```
 
-then generate the types:
+then set up the CLI and generate the types:
 
 ```sh
+npx reflag init
 npx reflag flags types
 ```
 
-This will generate a `reflag.d.ts` containing all your flags.
-Any flag look ups will now be checked against the flags that exist in Reflag.
+`npx reflag init` signs you in to Reflag and saves its settings in `reflag.config.json`. Choose `node` when it asks for the output format; the default, `react`, generates declarations for the React SDK instead. The types are generated in `gen/flags.d.ts` by default, so make sure your `tsconfig.json` includes that file.
+
+Any flag look ups will now be checked against the flags that exist in Reflag. Run `npx reflag flags types` again when your flags change.
 
 Here's an example of a failed type check:
 
@@ -655,29 +702,26 @@ reflagClient.initialize().then(() => {
   console.log("Reflag initialized!");
 
   // TypeScript will catch this error: "invalid-flag" doesn't exist
-  reflagClient.getFlag("invalid-flag");
+  reflagClient.getFlag(context, "invalid-flag");
 
-  const {
-    isEnabled,
-    config: { payload },
-  } = reflagClient.getFlag("create-todos");
+  const isEnabled = reflagClient.getFlag(context, "create-todos");
 });
 ```
 
 ![Type check failed](docs/type-check-failed.png "Type check failed")
 
-This is an example of a failed config payload check:
+Registered flags also get type checks for the defaults you pass. For example, if `todo-settings` is declared as `{ minLength: number }`:
 
 ```typescript
 reflagClient.initialize().then(() => {
-  // TypeScript will catch this error as well: "minLength" is not part of the payload.
-  if (isEnabled && todo.length > config.payload.minLength) {
-    // ...
-  }
+  // TypeScript will catch this error as well: "maxLength" is not part of the flag's value.
+  const settings = reflagClient.getFlag(context, "todo-settings", {
+    maxLength: 10,
+  });
 });
 ```
 
-![Config type check failed](docs/type-check-payload-failed.png "Remote config type check failed")
+The checks happen at compile time only.
 
 ## Testing with flag overrides
 
@@ -804,15 +848,10 @@ REFLAG_FLAGS_DISABLED=flag3,flag4
 ```json
 {
   "flagOverrides": {
-    "delete-todos": {
-      "isEnabled": true,
-      "config": {
-        "key": "dev-config",
-        "payload": {
-          "requireConfirmation": true,
-          "maxDeletionsPerDay": 5
-        }
-      }
+    "delete-todos": true,
+    "delete-todos-settings": {
+      "requireConfirmation": true,
+      "maxDeletionsPerDay": 5
     }
   }
 }
@@ -844,8 +883,15 @@ const userId = "user123";
 const companyId = "company456";
 
 const flags = await client.getFlagsRemote(userId, companyId);
-// Or evaluate a single flag
-const flag = await client.getFlagRemote("create-todos", userId, companyId);
+// Or evaluate a single flag. The default comes second:
+// (key, defaultValue, userId, companyId, additionalContext?)
+const isEnabled = await client.getFlagRemote(
+  "create-todos",
+  undefined, // read a Boolean flag
+  userId,
+  companyId,
+);
+const model = await client.getFlagRemote("model", "quick", userId, companyId);
 
 // You can also provide additional context
 const flagsWithContext = await client.getFlagsRemote(userId, companyId, {
@@ -912,7 +958,7 @@ app.use((req, res, next) => {
 
 // Now use res.locals.boundReflagClient in your handlers
 app.get("/todos", async (_req, res) => {
-  const { track, isEnabled } = res.locals.boundReflagClient.getFlag("show-todos");
+  const isEnabled = res.locals.boundReflagClient.getFlag("show-todos");
 
   if (!isEnabled) {
     res.status(403).send({"error": "flag inaccessible"})
@@ -930,8 +976,8 @@ See [examples/express/app.ts](https://github.com/reflagcom/javascript/tree/main/
 If you don't want to provide context each time when evaluating flags but
 rather you would like to utilize the attributes you sent to Reflag previously
 (by calling `updateCompany` and `updateUser`) you can do so by calling `getFlagsRemote`
-(or `getFlagRemote` for a specific flag) with just `userId` and `companyId`
-in that order.
+with just `userId` and `companyId` in that order (or `getFlagRemote` for a specific
+flag, which takes the flag key and a default before `userId` and `companyId`).
 These methods will call Reflag's servers and flags will be evaluated remotely
 using the stored attributes.
 
@@ -977,10 +1023,9 @@ const boundClient = client.bindClient({ user, company, enableTracking: false });
 boundClient.track("some event"); // this will not actually send the event to Reflag.
 
 // the following code will not update the `user` nor `company` in Reflag and will
-// not send `track` events either.
-const { isEnabled, track } = boundClient.getFlag("user-menu");
-if (isEnabled) {
-  track();
+// not send `check` or `track` events either.
+if (boundClient.getFlag("user-menu")) {
+  boundClient.track("user-menu");
 }
 ```
 
@@ -1095,9 +1140,11 @@ not to send any PII to Reflag, you can hash the sensitive data before sending
 it to Reflag:
 
 ```typescript
-import { sha256 } from 'crypto-hash';
+import { sha256 } from "crypto-hash";
 
-client.updateUser({ userId: await sha256("john_doe"), ... });
+await client.updateUser(await sha256("john_doe"), {
+  attributes: { plan: "pro" },
+});
 ```
 
 ## Migrating from Bucket SDK
@@ -1112,9 +1159,25 @@ If you have been using the Bucket SDKs previously, the following list will help 
 - The `BUCKET_HOST` environment variable and `host` option have been removed from `ReflagClient` constructor, use `REFLAG_API_BASE_URL` instead
 - The `BUCKET_FEATURES_ENABLED` and `BUCKET_FEATURES_DISABLED` have been renamed to `REFLAG_FLAGS_ENABLED` and `REFLAG_FLAGS_DISABLED`
 - The default configuration file has been renamed from `bucketConfig.json` to `reflag.config.json`
-- The `fallbackFeatures` property in client constructor and configuration files has been renamed to `fallbackFlags`
+- The `fallbackFeatures` property has been removed; use `flagsFallbackProvider` and pass a default to each read instead
 - `featureKey` has been renamed to `flagKey` in all methods that accepts that argument
 - The SDKs will not emit `evaluate` and `evaluate-config` events anymore
+
+## Migrating from v1
+
+- `getFlag(context, key)` and the bound `getFlag(key)` return the flag's value: replace `getFlag(...).isEnabled` with `getFlag(...)`.
+- Move remote config to a multivariate flag and read it with a default, such as `getFlag(context, "model", "quick")`. Existing remote config isn't converted automatically.
+- Use the client's `track()` instead of the flag's: `bound.track(key)` or `client.track(userId, key)`.
+- `getFlags()` and `getFlagsRemote()` return flag values.
+- `getFlagRemote(key, defaultValue, userId?, companyId?, context?)` takes the default second. Pass `undefined` to read a Boolean flag.
+- `getFlagDefinitions()` returns `{ flags, segments }` instead of an array.
+- Overrides take flag values directly, such as `{ huddle: true, model: "quick" }`, instead of `{ isEnabled, config }` objects.
+- Remove `fallbackFlags` and pass a default to each read instead. Use `flagsFallbackProvider` to start without Reflag.
+- Saved fallback snapshots use a new format and v1 snapshots aren't migrated. Regenerate saved snapshots when upgrading.
+- `getFlagsForBootstrap()` produces v2 bootstrap data that includes only flags marked `secret: false`. Upgrade the client SDKs that read it to v2 at the same time.
+- If you generate type declarations, regenerate them with the v2 CLI.
+
+See the [migration guide](https://docs.reflag.com/supported-languages/migrating-from-v1) for the full steps.
 
 ## Typescript
 

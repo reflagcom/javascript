@@ -9,6 +9,13 @@ models/CreateFlag200Response.ts
 models/CreateFlag200ResponseFlag.ts
 models/CreateFlagRequest.ts
 models/DeleteCompanyRequest.ts
+models/EffectiveFlagFilter.ts
+models/EffectiveFlagFilterConstant.ts
+models/EffectiveFlagFilterContext.ts
+models/EffectiveFlagFilterGroup.ts
+models/EffectiveFlagFilterNegation.ts
+models/EffectiveFlagFilterRolloutPercentage.ts
+models/EffectiveFlagRule.ts
 models/EntityFlag.ts
 models/EntityFlagUpdate.ts
 models/EntityFlagsResponse.ts
@@ -23,6 +30,7 @@ models/FlagHeader.ts
 models/FlagHeaderCollection.ts
 models/FlagKeyFormat.ts
 models/FlagTargeting.ts
+models/FlagType.ts
 models/FlagValue.ts
 models/FlagValueTargeting.ts
 models/OrgHeader.ts

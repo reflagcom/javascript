@@ -9,6 +9,7 @@
     "coverage/**",
     "playwright-report/**",
     "test-results/**",
+    "packages/management-sdk/openapi.json",
     "packages/management-sdk/src/generated/**",
     "packages/node-sdk/examples/cloudflare-worker/worker-configuration.d.ts"
   ],
