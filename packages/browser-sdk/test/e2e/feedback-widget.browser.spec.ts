@@ -543,6 +543,47 @@ for (const source of ["widget", "prompt"] as const) {
       await expect.poll(() => submissions(page)).toEqual([saved]);
     });
 
+    test("an older score finishing last does not replace the latest rating", async ({
+      page,
+    }) => {
+      const firstSave = deferred<void>();
+      await page.route(`${API_HOST}/feedback`, async (route) => {
+        const { score } = route.request().postDataJSON();
+        if (score === 2) await firstSave.promise;
+        await route.fulfill({
+          json: { feedbackId: score === 2 ? "old" : "123" },
+        });
+      });
+      const container = await getOpenedWidgetContainer(page, {}, source);
+      await setScore(container, 2);
+      await setScore(container, 4);
+      await expect(
+        container.getByText(DEFAULT_TRANSLATIONS.ScoreStatusReceived),
+      ).toHaveCSS("opacity", "1");
+      await container.locator(".dialog .close").click();
+      expect(await submissions(page)).toEqual([]);
+      firstSave.resolve();
+      await expect.poll(() => submissions(page)).toEqual([saved]);
+    });
+
+    test("closing after a failed Send reports only the saved score", async ({
+      page,
+    }) => {
+      await page.route(`${API_HOST}/feedback`, (route) =>
+        route.request().postDataJSON().comment
+          ? route.fulfill({ status: 500, json: { message: "Unavailable" } })
+          : route.fallback(),
+      );
+      const container = await getOpenedWidgetContainer(page, {}, source);
+      await setScore(container, 4);
+      await setComment(container, "Not saved");
+      await submitForm(container);
+      await expect(container.locator(".error")).toBeVisible();
+      expect(await submissions(page)).toEqual([]);
+      await container.locator(".dialog .close").click();
+      await expect.poll(() => submissions(page)).toEqual([saved]);
+    });
+
     test("reports Send once, not again on auto-close", async ({ page }) => {
       const container = await getOpenedWidgetContainer(page, {}, source);
       await setScore(container, 4);

@@ -44,14 +44,14 @@ export interface OpenFeedbackFormOptions {
 
   /**
    * Handle a copy of submitted feedback, for example to send it to analytics
-   * or your own CRM. Called once per form: after submitting the form, or when
-   * it closes with a saved score without a form submission. Replacing the
+   * or your own CRM. Called once per form after a successful Send, or when
+   * the form closes with a saved score but no successful Send. Replacing the
    * form with another feedback form also counts as closing it.
    *
-   * On close, includes the latest saved score and an empty comment. Comment
-   * text that was not submitted is never included. If a save is in flight,
-   * the callback waits for it to finish. Closing without feedback does not
-   * call the callback.
+   * On close, waits for pending saves and reports the latest saved score
+   * with an empty comment. Drafts and failed comments are never included.
+   * Closing without saved feedback does not trigger the callback. Navigating
+   * away or closing the tab can prevent the callback from running.
    */
   onAfterSubmit?: (data: FeedbackSubmission) => void;
 
