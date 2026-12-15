@@ -56,6 +56,18 @@ function create(
   return { client, eventSourceFactory, received };
 }
 
+test("uses keepalive for feedback requests", async () => {
+  const { client } = create("alice");
+  const fetch = vi.spyOn(global, "fetch").mockResolvedValue(new Response());
+
+  await client.feedback({ flagKey: "export", score: 4 });
+
+  expect(fetch).toHaveBeenCalledWith(
+    expect.objectContaining({ pathname: "/feedback" }),
+    expect.objectContaining({ method: "POST", keepalive: true }),
+  );
+});
+
 test("routes automatic feedback to numeric user ID zero", async () => {
   const { client, eventSourceFactory, received } = create(0);
   await client.initialize();

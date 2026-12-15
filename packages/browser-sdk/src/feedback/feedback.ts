@@ -247,6 +247,7 @@ export async function feedback(
   const res = await httpClient.post({
     path: `/feedback`,
     body: feedbackPayload,
+    keepalive: true,
   });
 
   if (!res.ok) {
