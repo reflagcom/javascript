@@ -41,6 +41,20 @@ export interface OpenFeedbackFormOptions {
   openWithCommentVisible?: boolean;
 
   onSubmit: (data: FeedbackSubmission) => Promise<void> | void;
+
+  /**
+   * Handle a copy of submitted feedback, for example to send it to analytics
+   * or your own CRM. Called once per form after a successful Send, or when
+   * the form closes with a saved score but no successful Send. Replacing the
+   * form with another feedback form also counts as closing it.
+   *
+   * On close, waits for pending saves and reports the latest saved score
+   * with an empty comment. Drafts and failed comments are never included.
+   * Closing without saved feedback does not trigger the callback. Navigating
+   * away or closing the tab can prevent the callback from running.
+   */
+  onAfterSubmit?: (data: FeedbackSubmission) => void;
+
   onScoreSubmit?: (
     data: FeedbackScoreSubmission,
   ) => Promise<OnScoreSubmitResult>;

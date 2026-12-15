@@ -1108,6 +1108,7 @@ export class ReflagClient {
         openWithCommentVisible: options.openWithCommentVisible,
         onClose: options.onClose,
         onDismiss: options.onDismiss,
+        onAfterSubmit: options.onAfterSubmit,
         onScoreSubmit: async (data) => {
           const res = await this.feedback({
             ...feedbackData,
@@ -1128,8 +1129,6 @@ export class ReflagClient {
           if (!res?.ok) {
             throw new Error("Couldn't submit feedback. Please try again.");
           }
-
-          options.onAfterSubmit?.(data);
         },
       });
     }, 1);
