@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFlag, listFlags, listFlagValues } from "../services/flags.js";
 import { authRequest } from "../utils/auth.js";
+import { genTypes } from "../utils/gen.js";
 
 vi.mock("../utils/auth.js", () => ({ authRequest: vi.fn() }));
 const request = vi.mocked(authRequest);
@@ -71,7 +72,7 @@ describe("v2 flag services", () => {
     request
       .mockResolvedValueOnce(list())
       .mockResolvedValueOnce(version(values));
-    const result = await listFlagValues("app", "production");
+    const result = await listFlagValues("app", ["production"]);
     expect(result).toEqual([
       { key: "enabled", flagType: "boolean" },
       {
@@ -83,8 +84,31 @@ describe("v2 flag services", () => {
     expect(request).toHaveBeenNthCalledWith(
       2,
       "/apps/app/flags/settings-id/targeting",
-      { params: { envId: "production" } },
     );
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("infers one declaration from both production values, even under the same variant key", async () => {
+    request.mockResolvedValueOnce(list()).mockResolvedValueOnce({
+      ...version({ default: 10 }),
+      versions: [
+        ...version({ default: true }, { environment: { id: "staging" } })
+          .versions,
+        ...version(
+          { default: "auto" },
+          { environment: { id: "production-eu" } },
+        ).versions,
+        ...version({ default: 10 }).versions,
+      ],
+    });
+    const result = await listFlagValues("app", ["production-eu", "production"]);
+    expect(result).toEqual([
+      { key: "enabled", flagType: "boolean" },
+      { key: "settings", flagType: "multivariate", values: [10, "auto"] },
+    ]);
+    expect(genTypes(result).match(/settings: .*;/g)).toEqual([
+      "settings: number | string;",
+    ]);
     expect(request).toHaveBeenCalledTimes(2);
   });
 
@@ -94,13 +118,12 @@ describe("v2 flag services", () => {
       flagType: "multivariate",
       versions: [],
     });
-    expect(await listFlagValues("app", "production")).toEqual([
+    expect(await listFlagValues("app", ["production"])).toEqual([
       { key: "settings", flagType: "multivariate", values: [] },
     ]);
   });
 
   it.each([
-    version({ current: 3 }, { environment: { id: "staging" } }),
     version({ old: 3 }, { currentVersion: false }),
     { ...version({ current: 3 }), flagId: "another-flag" },
     {
@@ -116,7 +139,7 @@ describe("v2 flag services", () => {
       request
         .mockResolvedValueOnce(list([settings]))
         .mockResolvedValueOnce(response);
-      await expect(listFlagValues("app", "production")).rejects.toThrow(
+      await expect(listFlagValues("app", ["production"])).rejects.toThrow(
         "Unexpected current-version response",
       );
     },
@@ -124,7 +147,7 @@ describe("v2 flag services", () => {
 
   it("rejects incomplete lists rather than silently generating a partial registry", async () => {
     request.mockResolvedValueOnce({ ...list(), totalCount: 3 });
-    await expect(listFlagValues("app", "production")).rejects.toThrow(
+    await expect(listFlagValues("app", ["production"])).rejects.toThrow(
       "incomplete flag list",
     );
     expect(request).toHaveBeenCalledTimes(1);
@@ -134,9 +157,9 @@ describe("v2 flag services", () => {
     request
       .mockResolvedValueOnce(list([settings]))
       .mockRejectedValueOnce(new Error("Service unavailable"));
-    await expect(listFlagValues("app", "production")).rejects.toThrow(
-      "Service unavailable",
-    );
+    await expect(
+      listFlagValues("app", ["production", "production-eu"]),
+    ).rejects.toThrow("Service unavailable");
   });
 
   it("rejects legacy remote-config variant wrappers", async () => {
@@ -151,7 +174,7 @@ describe("v2 flag services", () => {
         },
       ],
     });
-    await expect(listFlagValues("app", "production")).rejects.toThrow();
+    await expect(listFlagValues("app", ["production"])).rejects.toThrow();
   });
 
   it("creates Boolean flags through the v2 management endpoint", async () => {

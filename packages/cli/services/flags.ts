@@ -53,11 +53,16 @@ export async function listFlags(
   return FlagsResponseSchema.parse(response);
 }
 
-/** Generate schemas from current values in the selected environment, never legacy remote-config wrappers. */
+/** Collect current variant values from every production environment for type inference. */
 export async function listFlagValues(
   appId: string,
-  envId: string,
+  productionIds: readonly string[],
 ): Promise<FlagForTypes[]> {
+  const [envId] = productionIds;
+  if (!envId) throw new Error("No production environment found");
+
+  const production = new Set(productionIds);
+  const sortedProductionIds = [...production].sort();
   const { data, totalCount } = await listFlags(appId, { envId });
   if (data.length !== totalCount) {
     throw new Error("Cannot generate types from an incomplete flag list");
@@ -71,25 +76,30 @@ export async function listFlagValues(
     const { flagId, versions } = MultivariateVersionsSchema.parse(
       await authRequest(
         `${flagsPath(appId)}/${encodeURIComponent(id)}/targeting`,
-        {
-          params: { envId },
-        },
       ),
     );
-    const [version] = versions;
-    if (
-      flagId !== id ||
-      versions.length > 1 ||
-      (version && (version.environment.id !== envId || !version.currentVersion))
-    ) {
-      throw new Error(
+    const byEnvironment = new Map<
+      string,
+      (typeof versions)[number]["variants"]
+    >();
+    const unexpected = () =>
+      new Error(
         `Unexpected current-version response for flag ${JSON.stringify(key)}`,
       );
+    if (flagId !== id) throw unexpected();
+    for (const { environment, currentVersion, variants } of versions) {
+      if (!production.has(environment.id)) continue;
+      if (!currentVersion || byEnvironment.has(environment.id))
+        throw unexpected();
+      byEnvironment.set(environment.id, variants);
     }
     flags.push({
       key,
       flagType,
-      values: Object.values(version?.variants ?? {}),
+      // A variant key can have a different value in each environment.
+      values: sortedProductionIds.flatMap((productionId) =>
+        Object.values(byEnvironment.get(productionId) ?? {}),
+      ),
     });
   }
   return flags;
