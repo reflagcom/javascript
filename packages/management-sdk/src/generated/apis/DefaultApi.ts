@@ -228,7 +228,7 @@ export interface DefaultApiInterface {
     getApp(requestParameters: GetAppRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<App>;
 
     /**
-     * Retrieve all flags with their targeting status for a specific company
+     * Retrieve flags evaluated with current runtime rules and the company\'s stored attributes. value is the evaluated enabled state, not a default or the last SDK result. specificTargetValue is saved assignment metadata and can remain true while No one makes value false. No user or other/request context is supplied; stored attributes may differ from a live SDK request.
      * @summary Get flags for a company
      * @param requestParameters Request parameters for this operation.
      * @throws {RequiredError}
@@ -236,7 +236,7 @@ export interface DefaultApiInterface {
     getCompanyFlagsRaw(requestParameters: GetCompanyFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityFlagsResponse>>;
 
     /**
-     * Retrieve all flags with their targeting status for a specific company
+     * Retrieve flags evaluated with current runtime rules and the company\'s stored attributes. value is the evaluated enabled state, not a default or the last SDK result. specificTargetValue is saved assignment metadata and can remain true while No one makes value false. No user or other/request context is supplied; stored attributes may differ from a live SDK request.
      * Get flags for a company
      */
     getCompanyFlags(requestParameters: GetCompanyFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityFlagsResponse>;
@@ -256,7 +256,7 @@ export interface DefaultApiInterface {
     getEnvironment(requestParameters: GetEnvironmentRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Environment>;
 
     /**
-     * Retrieve targeting for a flag in an environment
+     * Read a flag\'s authored targeting mode, saved explicit assignments, and compiled runtime enable rules with read scope. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.
      * @summary Get flag targeting for an environment
      * @param requestParameters Request parameters for this operation.
      * @throws {RequiredError}
@@ -264,13 +264,13 @@ export interface DefaultApiInterface {
     getFlagTargetingRaw(requestParameters: GetFlagTargetingRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<FlagTargeting>>;
 
     /**
-     * Retrieve targeting for a flag in an environment
+     * Read a flag\'s authored targeting mode, saved explicit assignments, and compiled runtime enable rules with read scope. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.
      * Get flag targeting for an environment
      */
     getFlagTargeting(requestParameters: GetFlagTargetingRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<FlagTargeting>;
 
     /**
-     * Retrieve all flags with their targeting status for a specific user
+     * Retrieve flags evaluated with current runtime rules and stored user attributes, also checking each stored company membership separately. value is the evaluated enabled state, not a default or the last SDK result. specificTargetValue is saved assignment metadata and can remain true while No one makes value false. No other/request context is supplied; this is not a replay of a single live SDK request.
      * @summary Get flags for a user
      * @param requestParameters Request parameters for this operation.
      * @throws {RequiredError}
@@ -278,7 +278,7 @@ export interface DefaultApiInterface {
     getUserFlagsRaw(requestParameters: GetUserFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityFlagsResponse>>;
 
     /**
-     * Retrieve all flags with their targeting status for a specific user
+     * Retrieve flags evaluated with current runtime rules and stored user attributes, also checking each stored company membership separately. value is the evaluated enabled state, not a default or the last SDK result. specificTargetValue is saved assignment metadata and can remain true while No one makes value false. No other/request context is supplied; this is not a replay of a single live SDK request.
      * Get flags for a user
      */
     getUserFlags(requestParameters: GetUserFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityFlagsResponse>;
@@ -439,6 +439,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
             query: queryParameters,
             body: CreateFlagRequestToJSON({
                 key: requestParameters['key'],
+                flagType: requestParameters['flagType'],
                 name: requestParameters['name'],
                 description: requestParameters['description'],
                 stageId: requestParameters['stageId'],
@@ -639,7 +640,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Retrieve all flags with their targeting status for a specific company
+     * Retrieve flags evaluated with current runtime rules and the company\'s stored attributes. value is the evaluated enabled state, not a default or the last SDK result. specificTargetValue is saved assignment metadata and can remain true while No one makes value false. No user or other/request context is supplied; stored attributes may differ from a live SDK request.
      * Get flags for a company
      */
     async getCompanyFlagsRaw(requestParameters: GetCompanyFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityFlagsResponse>> {
@@ -693,7 +694,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Retrieve all flags with their targeting status for a specific company
+     * Retrieve flags evaluated with current runtime rules and the company\'s stored attributes. value is the evaluated enabled state, not a default or the last SDK result. specificTargetValue is saved assignment metadata and can remain true while No one makes value false. No user or other/request context is supplied; stored attributes may differ from a live SDK request.
      * Get flags for a company
      */
     async getCompanyFlags(requestParameters: GetCompanyFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityFlagsResponse> {
@@ -757,7 +758,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Retrieve targeting for a flag in an environment
+     * Read a flag\'s authored targeting mode, saved explicit assignments, and compiled runtime enable rules with read scope. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.
      * Get flag targeting for an environment
      */
     async getFlagTargetingRaw(requestParameters: GetFlagTargetingRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<FlagTargeting>> {
@@ -811,7 +812,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Retrieve targeting for a flag in an environment
+     * Read a flag\'s authored targeting mode, saved explicit assignments, and compiled runtime enable rules with read scope. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.
      * Get flag targeting for an environment
      */
     async getFlagTargeting(requestParameters: GetFlagTargetingRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<FlagTargeting> {
@@ -820,7 +821,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Retrieve all flags with their targeting status for a specific user
+     * Retrieve flags evaluated with current runtime rules and stored user attributes, also checking each stored company membership separately. value is the evaluated enabled state, not a default or the last SDK result. specificTargetValue is saved assignment metadata and can remain true while No one makes value false. No other/request context is supplied; this is not a replay of a single live SDK request.
      * Get flags for a user
      */
     async getUserFlagsRaw(requestParameters: GetUserFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<EntityFlagsResponse>> {
@@ -874,7 +875,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Retrieve all flags with their targeting status for a specific user
+     * Retrieve flags evaluated with current runtime rules and stored user attributes, also checking each stored company membership separately. value is the evaluated enabled state, not a default or the last SDK result. specificTargetValue is saved assignment metadata and can remain true while No one makes value false. No other/request context is supplied; this is not a replay of a single live SDK request.
      * Get flags for a user
      */
     async getUserFlags(requestParameters: GetUserFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<EntityFlagsResponse> {

@@ -1,5 +1,78 @@
 # @reflag/node-sdk
 
+## 2.0.2
+
+### Patch Changes
+
+- 134b9b5: Show how to reuse an ioredis client for atomic fallback snapshot writes. The default Redis setup needs no adapter.
+- 37ca1e9: Prevent older flag snapshots from replacing newer ones in the file and built-in Redis fallback providers.
+
+  The SDK-created Redis client writes atomically and can replace invalid stored snapshots. It needs `EVAL`, `GET`, and `SET` permissions. Existing custom clients with `get` and `set` still work. Supply the `eval` option to make writes atomic with a custom client.
+
+## 2.0.1
+
+### Patch Changes
+
+- 954f6db: Browser and framework SDKs ignore rule-by-rule evaluation traces. The deprecated `getFlagResults().<flag>.ruleResults` array is now empty, and browser check events no longer include `evalRuleResults`. Flag values, variant and source version IDs, and evaluation errors are unchanged. Browser and Node bootstrap snapshots still include an empty `ruleResults` array for older v2 readers. Node evaluation results and check events are unchanged.
+- 0dafcd5: Return smaller, JSON-safe bootstrap snapshots that remain compatible with existing v2 clients. Updated clients also accept bootstrap snapshots without `ruleResults`; flag values and exposure tracking are unchanged.
+
+## 2.0.0
+
+### Major Changes
+
+- 521de2f: Adopt protocol-v2, adding support for multivariate and JSON flags.
+  - `getFlag(context, key)` and bound `getFlag(key)` return direct values instead of flag wrappers. Reads without a default return Booleans, using `false` when unavailable. Replace `.isEnabled` and `.config` access with direct values.
+  - Pass a positional default to read strings, numbers, arrays, or objects. TypeScript infers the return type from the default without generated declarations. Missing values or values of a different top-level type use the default. Pass `null` to accept any JSON value, including null. Nested payload schemas are not validated at runtime.
+  - With optional `Flags` registration, TypeScript checks non-null defaults against each flag's value type for local, remote, and bound reads. Named-interface and readonly defaults are supported.
+  - Flag reads automatically record checks. Replace flag-level `.track()` calls with the client's separate `track()` API.
+  - `getFlags()` and `getFlagsRemote()` return records of direct values; unavailable flags may be `undefined`.
+  - `getFlagRemote(key, defaultValue, userId?, companyId?, context?)` now takes the default second, shifting existing user/company arguments one position to the right. Pass `undefined` for a Boolean read with explicit IDs. Bound clients use `getFlagRemote(key, defaultValue?)`.
+  - `getFlagDefinitions()` returns `{ flags, segments }` instead of an array.
+  - Saved fallback snapshots use a new format; v1 snapshots are not migrated automatically. Regenerate saved snapshots when upgrading. Built-in storage keeps v1 and v2 snapshots separate.
+  - `getFlagsForBootstrap()` produces protocol-v2 state. Upgrade Browser/framework consumers to compatible v2 SDKs before using this state; v1 bootstrap consumers are incompatible.
+  - Existing synchronization modes, bound contexts, and local overrides remain supported. Overrides and static fallbacks accept direct JSON values.
+
+  Legacy remote configuration is not automatically converted into multivariate flag values.
+
+- 7e5d5a8: Remove the `fallbackFlags` option. Pass a default to each flag read instead, for example `useFlag("huddles", true)` or `getFlag("model", "quick")`; it's returned whenever the flag has no value. On the server, use a fallback provider to keep evaluating flags when Reflag can't be reached.
+
+### Patch Changes
+
+- 49355be: Keep secret flags out of browser data returned by `getFlagsForBootstrap()`, including bound clients. Server-side reads still work, including public flags that depend on secret flags. Remove dependency names from error details sent to the browser.
+- 9654308: Replace workspace-only dependency ranges with registry-compatible versions so the published SDKs can be installed outside the monorepo. Keep local workspace linking and the existing v1 OpenFeature dependencies unchanged.
+- Updated dependencies [a1bd963]
+  - @reflag/flag-evaluation@2.0.1
+
+## 2.0.0-next.3
+
+### Patch Changes
+
+- 49355be: Keep secret flags out of browser data returned by `getFlagsForBootstrap()`, including bound clients. Server-side reads still work, including public flags that depend on secret flags. Remove dependency names from error details sent to the browser.
+
+## 2.0.0-next.2
+
+### Patch Changes
+
+- 9654308: Replace workspace-only dependency ranges with registry-compatible versions so the published SDKs can be installed outside the monorepo. Keep local workspace linking and the existing v1 OpenFeature dependencies unchanged.
+
+## 2.0.0-next.1
+
+### Major Changes
+
+- 521de2f: Adopt protocol-v2, adding support for multivariate and JSON flags.
+  - `getFlag(context, key)` and bound `getFlag(key)` return direct values instead of flag wrappers. Reads without a default return Booleans, using `false` when unavailable. Replace `.isEnabled` and `.config` access with direct values.
+  - Pass a positional default to read strings, numbers, arrays, or objects. TypeScript infers the return type from the default without generated declarations. Missing values or values of a different top-level type use the default. Pass `null` to accept any JSON value, including null. Nested payload schemas are not validated at runtime.
+  - With optional `Flags` registration, TypeScript checks non-null defaults against each flag's value type for local, remote, and bound reads. Named-interface and readonly defaults are supported.
+  - Flag reads automatically record checks. Replace flag-level `.track()` calls with the client's separate `track()` API.
+  - `getFlags()` and `getFlagsRemote()` return records of direct values; unavailable flags may be `undefined`.
+  - `getFlagRemote(key, defaultValue, userId?, companyId?, context?)` now takes the default second, shifting existing user/company arguments one position to the right. Pass `undefined` for a Boolean read with explicit IDs. Bound clients use `getFlagRemote(key, defaultValue?)`.
+  - `getFlagDefinitions()` returns `{ flags, segments }` instead of an array.
+  - Saved fallback snapshots use a new format; v1 snapshots are not migrated automatically. Regenerate saved snapshots when upgrading. Built-in storage keeps v1 and v2 snapshots separate.
+  - `getFlagsForBootstrap()` produces protocol-v2 state. Upgrade Browser/framework consumers to compatible v2 SDKs before using this state; v1 bootstrap consumers are incompatible.
+  - Existing synchronization modes, bound contexts, and local overrides remain supported. Overrides and static fallbacks accept direct JSON values.
+
+  The OpenFeature Node provider continues to use Node SDK v1. Legacy remote configuration is not automatically converted into multivariate flag values.
+
 ## 1.8.3
 
 ### Patch Changes

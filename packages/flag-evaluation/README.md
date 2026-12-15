@@ -86,10 +86,11 @@ variant keys, and cycles, including mixed flag/segment cycles and references in
 unreachable branches. Evaluating an unknown flag key also throws. Flag and segment
 keys occupy separate namespaces.
 
-References are evaluated recursively without dependency-result caching or
-memoization. Context is normalized once per call; repeated references are evaluated
-again. Only the existing definition-level membership Sets and percentage bounds
-are prepared ahead of time.
+Context is normalized once per call. Flag results and segment matches, errors, and
+diagnostics are memoized within that evaluation, including across roots in
+`evaluateAll`. Cached diagnostics are propagated into every referencing rule;
+results are never reused across calls or contexts. Definition-level membership
+Sets and percentage bounds are prepared ahead of time.
 
 ## Migration from v1
 
@@ -97,8 +98,9 @@ V2 exports `newEvaluator(collection)`, `flattenContext`, and `hashInt`, plus the
 public types. `newEvaluator` accepts a complete compiled collection, not value
 rules or a single flag. It returns an object with `evaluateAll(context)` and
 `evaluateFlag(context, flagKey)` methods, rather than a callable evaluator.
-Publishers and consumers must adopt the collection/reference protocol together;
-the unchanged Node SDK remains on the published v1 evaluator.
+Publishers and consumers must adopt the collection/reference protocol together.
+Node SDK v2 uses the collection evaluator, including in the matching v2 React
+bootstrap demo and the OpenFeature Node provider.
 
 V1's `evaluateFlagRules`, scalar `evaluate`, `flattenJSON`, `unflattenJSON`, and
 value-rule types are removed. There is no v2 one-shot evaluation wrapper.

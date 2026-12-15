@@ -12,20 +12,6 @@ export type CreateTodosConfig = {
 
 const provider = new ReflagNodeProvider({
   secretKey: process.env.REFLAG_SECRET_KEY!,
-  fallbackFlags: {
-    "show-todos": {
-      isEnabled: true,
-    },
-    "create-todos": {
-      isEnabled: true,
-      config: {
-        key: "default",
-        payload: {
-          maxLength: 100,
-        },
-      },
-    },
-  },
   logger: console,
 });
 

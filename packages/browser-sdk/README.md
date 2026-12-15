@@ -2,7 +2,7 @@
 
 Basic client for [Reflag.com](https://reflag.com). If you're using React, you'll be better off with the Reflag React SDK.
 
-Reflag supports flag toggling, tracking flag usage, [collecting feedback](#qualitative-feedback-on-beta-flags) on flags, and [remotely configuring flags](#remote-config).
+Reflag supports flag toggling, tracking flag usage, [collecting feedback](#qualitative-feedback-on-beta-flags) on flags, and [multivariate flags](#multivariate-flags) that return strings, numbers or JSON objects.
 
 ## Install
 
@@ -29,37 +29,27 @@ const reflagClient = new ReflagClient({ publishableKey, user, company });
 
 await reflagClient.initialize();
 
-const {
-  isEnabled,
-  config: { payload: question },
-  track,
-  requestFeedback,
-} = reflagClient.getFlag("huddle");
+// `getFlag` returns `true` or `false`. Reading a flag automatically
+// sends a "check" event for the "huddle" flag which is shown in the
+// Reflag UI.
+const isEnabled = reflagClient.getFlag("huddle");
 
 if (isEnabled) {
-  // Show flag. When retrieving `isEnabled` the client automatically
-  // sends a "check" event for the "huddle" flag which is shown in the
-  // Reflag UI.
+  // On usage, call `track` to let Reflag know that a user interacted with the flag.
+  // By default Reflag expects event names to align with the flag keys.
+  reflagClient.track("huddle");
 
-  // On usage, call `track` to let Reflag know that a user interacted with the flag
-  track();
-
-  // The `payload` is a user-supplied JSON in Reflag that is dynamically picked
-  // out depending on the user/company.
-  const question = payload?.question ?? "Tell us what you think of Huddles";
+  // A multivariate flag returns a value that is configured in Reflag and
+  // dynamically picked out depending on the user/company. The default is
+  // used while flags load, or if the flag is missing or has a different type.
+  const { question } = reflagClient.getFlag("huddle-feedback", {
+    question: "Tell us what you think of Huddles",
+  });
 
   // Use `requestFeedback` to create "Send feedback" buttons easily for specific
   // flags. This is not related to `track` and you can call them individually.
-  requestFeedback({ title: question });
+  reflagClient.requestFeedback({ flagKey: "huddle", title: question });
 }
-
-// `track` just calls `reflagClient.track(<flagKey>)` to send an event using the same flag key
-// You can also use `track` on the client directly to send any custom event.
-reflagClient.track("huddle");
-
-// similarly, `requestFeedback` just calls `reflagClient.requestFeedback({flagKey: <flagKey>})`
-// which you can also call directly:
-reflagClient.requestFeedback({ flagKey: "huddle" });
 ```
 
 B. Script tag (client-side directly in html)
@@ -67,7 +57,7 @@ B. Script tag (client-side directly in html)
 See [example/browser.html](https://github.com/reflagcom/javascript/tree/main/packages/browser-sdk/example/browser.html) for a working example:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@reflag/browser-sdk@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@reflag/browser-sdk"></script>
 <script>
   const reflag = new ReflagBrowserSDK.ReflagClient({
     publishableKey: "publishableKey",
@@ -108,9 +98,6 @@ type Configuration = {
     addEventListener: (type: string, cb: (event: any) => void) => void;
     close: () => void;
   };
-  fallbackFlags?:
-    | string[]
-    | Record<string, { key: string; payload: any } | true>; // Enable these flags if unable to contact reflag.com. Can be a list of flag keys or a record with configuration values
   timeoutMs?: number; // Timeout for fetching flags (default: 5000ms)
   staleWhileRevalidate?: boolean; // Revalidate in the background when cached flags turn stale to avoid latency in the UI (default: false)
   staleTimeMs?: number; // at initialization time flags are loaded from the cache unless they have gone stale. Defaults to 0 which means the cache is disabled. Increase this in the case of a non-SPA
@@ -119,6 +106,20 @@ type Configuration = {
 };
 ```
 
+## Migrating from v1
+
+- `getFlag()` returns the flag's value: replace `getFlag(key).isEnabled` with `getFlag(key)`.
+- Move remote config to a multivariate flag and read it with a default, such as `getFlag("model", "quick")`. Existing remote config isn't converted automatically.
+- Use the client's `track()` and `requestFeedback()` instead of the flag's.
+- `setFlagOverride(key, value)` takes the value directly; pass `undefined` to remove an override.
+- `getFlags()` returns all flag values and records a check for each. Use `getFlagResults()` to inspect flags without recording checks. Replace `getFeatures()` and `getFeature(key)` with `getFlags()` and `getFlag(key)`; the feature-named methods are removed.
+- Opt-in entries from `getOptInFlags()` have a Boolean `value` instead of `isEnabled`.
+- Remove `fallbackFlags` and pass a default to each read instead, such as `getFlag("huddle", true)`.
+- If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time, and mark the flags the browser needs as not secret. Replace `bootstrappedFlags` with `bootstrappedState`.
+- If you generate type declarations, regenerate them with the v2 CLI.
+
+See the [migration guide](https://docs.reflag.com/supported-languages/migrating-from-v1) for the full steps.
+
 ## Migrating from Bucket SDK
 
 If you have been using the Bucket SDKs, the following list will help you migrate to Reflag SDK:
@@ -126,17 +127,13 @@ If you have been using the Bucket SDKs, the following list will help you migrate
 - `Bucket*` classes, and types have been renamed to `Reflag*` (e.g. `BucketClient` is now `ReflagClient`)
 - `Feature*` classes, and types have been renamed to `Feature*` (e.g. `Feature` is now `Flag`, `RawFeatures` is now `RawFlags`)
 - All methods that contained `feature` in the name have been renamed to use the `flag` terminology (e.g. `getFeature` is `getFlag`)
-- The `fallbackFeatures` property in client constructor and configuration files has been renamed to `fallbackFlags`
+- The `fallbackFeatures` property has been removed; pass a default to each `getFlag()` read instead
 - `featureKey` has been renamed to `flagKey` in all methods that accepts that argument
 - The new cookies that are stored in the client's browser are now `reflag-*` prefixed instead og `bucket-*`
 - The `featuresUpdated` hook has been renamed to `flagsUpdated`
 - The `checkIsEnabled` and `checkConfig` hooks have been removed, use `check` from now on
 
-To ease in transition to Reflag SDK, some of the old methods have been preserved as aliases to the new methods:
-
-- `getFeature` method is an alias for `getFlag`
-- `getFeatures` method is an alias for `getFlags`
-- `featuresUpdated` hook is an alias for `flagsUpdated`
+To ease in transition to Reflag SDK, the `featuresUpdated` hook has been preserved as an alias for `flagsUpdated`. The `getFeature` and `getFeatures` aliases have been removed; use `getFlag` and `getFlags` instead.
 
 If you are running with strict Content Security Policies active on your website, you will need change them as follows:
 
@@ -164,47 +161,40 @@ const reflagClient = new ReflagClient({
   user: {
     id: "user_123",
     name: "John Doe",
-    email: "john@acme.com"
-    avatar: "https://example.com/images/udsy6363"
+    email: "john@acme.com",
+    avatar: "https://example.com/images/udsy6363",
   },
   company: {
     id: "company_123",
     name: "Acme, Inc",
-    avatar: "https://example.com/images/31232ds"
+    avatar: "https://example.com/images/31232ds",
   },
 });
 ```
 
-To retrieve flags along with their targeting information, use `getFlag(key: string)`:
+To retrieve a flag's value, use `getFlag(key: string)`:
 
 ```ts
 const huddle = reflagClient.getFlag("huddle");
-// {
-//   isEnabled: true,
-//   config: { key: "zoom", payload: { ... } },
-//   track: () => Promise<Response>
-//   requestFeedback: (options: RequestFeedbackData) => void
-// }
+// true
 ```
 
-You can use `getFlags()` to retrieve all enabled flags currently.
+Without a default, `getFlag()` expects a Boolean and returns `false` if the flag is missing or isn't a Boolean. To read a [multivariate flag](#multivariate-flags), pass a default as the second argument.
+
+You can use `getFlags()` to retrieve the values of all flags currently.
 
 ```ts
 const flags = reflagClient.getFlags();
 // {
-//   huddle: {
-//     isEnabled: true,
-//     targetingVersion: 42,
-//     config: ...
-//   }
+//   huddle: true,
+//   "huddle-settings": { maxParticipants: 10 }
 // }
 ```
 
 `getFlags()` is meant to be more low-level than `getFlag()` and it typically used
-by down-stream clients, like the React SDK.
+by down-stream clients.
 
-Note that accessing `isEnabled` on the object returned by `getFlags` does not automatically
-generate a `check` event, contrary to the `isEnabled` property on the object returned by `getFlag`.
+Note that each `getFlag()` read automatically generates a `check` event, and `getFlags()` generates a `check` event for every flag it returns. To inspect the evaluated flags without generating `check` events, for example for debugging, use `getFlagResults()`.
 
 ## End-user opt-in
 
@@ -212,7 +202,8 @@ If a flag has end-user opt-in enabled in Reflag, you can list the opt-in options
 
 ```ts
 const optInFlags = reflagClient.getOptInFlags();
-// [{ key, name, description, isEnabled, userOptedIn, companyOptedIn, isOptedIn }]
+// [{ key, name, description, value, userOptedIn, companyOptedIn, isOptedIn }]
+// `value` is a Boolean that says whether the flag is on for the current context
 
 try {
   const response = await reflagClient.setOptIn("huddle", {
@@ -243,32 +234,27 @@ Listen for `optInFlagsLoadingUpdated` to update UI when this loading state chang
 
 If fetching opt-in metadata fails, loading ends without exposing an error. Call `reflagClient.refresh()` to retry.
 
-## Remote config
+## Multivariate flags
 
-Remote config is a dynamic and flexible approach to configuring flag behavior outside of your app – without needing to re-deploy it.
+Multivariate flags are a dynamic and flexible approach to configuring flag behavior outside of your app – without needing to re-deploy it.
 
-Similar to `isEnabled`, each flag has a `config` property. This configuration is managed from within Reflag.
-It is managed similar to the way access to flags is managed, but instead of the binary `isEnabled` you can have
-multiple configuration values which are given to different user/companies.
+Instead of a Boolean, a multivariate flag returns one of several values, which can be strings, numbers or JSON objects. The values are managed from within Reflag, similar to the way access to flags is managed, and different users/companies can get different values.
+
+Read a multivariate flag by passing a default. The default sets the return type:
 
 ```ts
-const flags = reflagClient.getFlags();
-// {
-//   huddle: {
-//     isEnabled: true,
-//     targetingVersion: 42,
-//     config: {
-//       key: "gpt-3.5",
-//       payload: { maxTokens: 10000, model: "gpt-3.5-beta1" }
-//     }
-//   }
-// }
+reflagClient.getFlag("model", "quick"); // string
+reflagClient.getFlag("limit", 10); // number
+reflagClient.getFlag("assistant", { maxTokens: 1000, model: "gpt-3.5" });
+// { maxTokens: 10000, model: "gpt-3.5-beta1" }
+reflagClient.getFlag("anything", null); // any JSON value
 ```
 
-`key` is mandatory for a config, but if a flag has no config or no config value was matched against the context, the `key` will be `undefined`. Make sure to check against this case when trying to use the configuration in your application. `payload` is an optional JSON value for arbitrary configuration needs.
+`getFlag()` returns the default while flags load, or if the flag is missing or has a different JSON type, so make sure your default is a value your application can use. Pass `null` to accept any JSON value, then check its type before using it. The SDK doesn't check object fields or fill in missing fields from your default.
 
-Just as `isEnabled`, accessing `config` on the object returned by `getFlags` does not automatically
-generate a `check` event, contrary to the `config` property on the object returned by `getFlag`.
+Just as Boolean flags, each `getFlag()` read of a multivariate flag automatically generates a `check` event.
+
+Remote config from v1 isn't converted automatically. Move each remote config to a multivariate flag; see [Migrating from v1](#migrating-from-v1).
 
 ## Server-side rendering and bootstrapping
 
@@ -285,11 +271,11 @@ type Configuration = {
   enableTracking?: true; // set to `false` to stop sending track events and user/company updates to Reflag servers. Useful when you're impersonating a user
   offline?: boolean; // Use the SDK in offline mode. Offline mode is useful during testing and local development
   bootstrappedState?: {
+    protocolVersion: 2;
     context: ReflagContext;
-    flags: FetchedFlags;
+    flags: RawFlags;
     flagStateVersion?: number;
   }; // Pre-fetched evaluated state from server-side (see Server-side rendering section)
-  bootstrappedFlags?: FetchedFlags; // Deprecated: use `bootstrappedState` instead
 };
 ```
 
@@ -304,17 +290,19 @@ import { ReflagClient as ReflagNodeClient } from "@reflag/node-sdk";
 const serverClient = new ReflagNodeClient({ secretKey: "your-secret-key" });
 await serverClient.initialize();
 
-const bootstrappedState = serverClient.getFlagsForBootstrap({
-  user: { id: "user123", name: "John Doe", email: "john@acme.com" },
-  company: { id: "company456", name: "Acme Inc", plan: "enterprise" },
-});
-
-// Pass the bootstrapped state to the client using your framework's preferred method
+// Pass the bootstrapped state to the client using your framework's preferred method.
+// Evaluate flags for each request, so pages get the current flags for the current user.
+// Escape `<` so flag values or attributes can't close the script tag.
 app.get("/", (req, res) => {
+  const bootstrappedState = serverClient.getFlagsForBootstrap({
+    user: { id: "user123", name: "John Doe", email: "john@acme.com" },
+    company: { id: "company456", name: "Acme Inc", plan: "enterprise" },
+  });
+  const serialized = JSON.stringify(bootstrappedState).replace(/</g, "\\u003c");
   res.set("Content-Type", "text/html");
   res.send(
     Buffer.from(
-      `<script>var bootstrappedState = ${JSON.stringify(bootstrappedState)};</script>
+      `<script>var bootstrappedState = ${serialized};</script>
       <main id="app"></main>`,
     ),
   );
@@ -329,20 +317,23 @@ const reflagClient = new ReflagClient({
 });
 
 await reflagClient.initialize();
-const { isEnabled } = reflagClient.getFlag("huddle");
+const isEnabled = reflagClient.getFlag("huddle");
 ```
 
 The `bootstrappedState` object contains:
 
+- `protocolVersion`: the bootstrap format version
 - `context`: the evaluation context used on the server
 - `flags`: the evaluated raw flags
 - `flagStateVersion`: an optional version used to avoid redundant live-update refreshes immediately after bootstrapping
 
-If you want live flag updates to continue working after bootstrapping, use a recent `@reflag/node-sdk` so `getFlagsForBootstrap()` includes `flagStateVersion`.
+`getFlagsForBootstrap()` only includes flags that are marked as not secret (`secret: false`). Secret flags can still be read on the server. Because the browser can read the bootstrapped context, include only browser-safe attributes in it.
+
+Use `@reflag/node-sdk` v2 to produce the bootstrap data. The Browser SDK v2 doesn't accept bootstrap data from Node SDK v1.
 
 If a bootstrapped application requests opt-in flags, the browser SDK performs one flags refresh. Applications that do not request opt-in data do not make this request.
 
-If you previously used `bootstrappedFlags`, migrate like this:
+The `bootstrappedFlags` option has been removed. If you previously used it, migrate like this:
 
 ```typescript
 // Before
@@ -520,7 +511,7 @@ reflagClient.track("huddle", { voiceHuddle: true });
 
 Event listeners allow for capturing various events occurring in the `ReflagClient`. This is useful to build integrations with other system or for various debugging purposes. The available events are:
 
-- `check`: Your code used `isEnabled` or `config` for a flag
+- `check`: Your code read a flag with `getFlag()` or `getFlags()`
 - `flagsUpdated`: Flags were updated. Either because they were loaded as part of initialization or because the user/company updated
 - `optInFlagsLoadingUpdated`: The opt-in flag loading state changed
 - `user`: User information updated (similar to the `identify` call used in tracking terminology)
@@ -551,10 +542,14 @@ The Reflag Browser SDK doesn't collect any metadata and HTTP IP addresses are _n
 For tracking individual users, we recommend using something like database ID as userId, as it's unique and doesn't include any PII (personal identifiable information). If, however, you're using e.g. email address as userId, but prefer not to send any PII to Reflag, you can hash the sensitive data before sending it to Reflag:
 
 ```ts
-import reflag from "@reflag/browser-sdk";
+import { ReflagClient } from "@reflag/browser-sdk";
 import { sha256 } from "crypto-hash";
 
-reflag.user(await sha256("john_doe"));
+const reflagClient = new ReflagClient({
+  publishableKey,
+  user: { id: await sha256("john_doe") },
+});
+await reflagClient.initialize();
 ```
 
 ## Use of cookies

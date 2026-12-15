@@ -26,7 +26,7 @@ export type EdgeClientOptions = Omit<
  *   user: { id: "user-id" },
  *   company: { id: "company-id" },
  * }
- * const { isEnabled } = client.getFlag(context, "flag-key");
+ * const enabled = client.getFlag(context, "flag-key");
  *
  * ```
  */

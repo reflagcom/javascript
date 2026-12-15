@@ -21,7 +21,6 @@ export const Providers = ({ publishableKey, children }: Props) => {
           "optin-huddles": "true",
         },
       }}
-      fallbackFlags={["fallback-feature"]}
       offline={!publishableKey}
       suspense
     >

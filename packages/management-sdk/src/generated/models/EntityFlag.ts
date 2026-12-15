@@ -39,27 +39,27 @@ export interface EntityFlag {
      */
     createdAt: string;
     /**
-     * Whether the flag is enabled for this entity
+     * Evaluated enabled state using current runtime rules and stored entity attributes, not the last SDK result or a default value. Company checks supply only company context. User checks supply user context and also check each stored company membership; no other/request context is supplied. Stored attributes and context may differ from a live SDK request.
      * @type {boolean}
      */
     value: boolean;
     /**
-     * 
+     * Saved explicit assignment, or null if absent. May be true while value is false when targeting is No one. This is configuration metadata, not an effective-access override.
      * @type {boolean}
      */
     specificTargetValue: boolean | null;
     /**
-     * 
+     * First time the entity was exposed to this flag
      * @type {string}
      */
     firstExposureAt: string | null;
     /**
-     * 
+     * Last time the entity was exposed to this flag
      * @type {string}
      */
     lastExposureAt: string | null;
     /**
-     * 
+     * Last time the flag was checked for this entity
      * @type {string}
      */
     lastCheckAt: string | null;
@@ -69,12 +69,12 @@ export interface EntityFlag {
      */
     exposureCount: number;
     /**
-     * 
+     * First time a track event was recorded for this flag
      * @type {string}
      */
     firstTrackAt: string | null;
     /**
-     * 
+     * Last time a track event was recorded for this flag
      * @type {string}
      */
     lastTrackAt: string | null;
