@@ -12,7 +12,9 @@ const data = { question: "How was it?", score: 4, comment: "Useful!" };
 
 afterEach(() => vi.restoreAllMocks());
 
-async function openTestForm(source: "manual" | "automated" | "offline") {
+async function openTestForm(
+  source: "manual" | "automated" | "offline" | "override",
+) {
   const open = vi
     .spyOn(feedbackUi, "openFeedbackForm")
     .mockImplementation(() => undefined);
@@ -20,12 +22,15 @@ async function openTestForm(source: "manual" | "automated" | "offline") {
   // Methods on a class prototype must retain the caller's options as `this`.
   const options = Object.create({ onAfterSubmit });
   options.flagKey = "flag";
-  if (source === "automated") {
+  if (source === "automated" || source === "override") {
     const auto = new AutoFeedback(
       "https://front.reflag.com",
       testLogger,
       new HttpClient("test-key"),
-      (_prompt, handlers) => handlers.openFeedbackForm(options),
+      (_prompt, handlers) => {
+        if (source === "override") options.onScoreSubmit = handlers.reply;
+        handlers.openFeedbackForm(options);
+      },
       "user",
     );
     await auto.triggerFeedbackPrompt(
@@ -77,6 +82,23 @@ test.each(["manual", "automated"] as const)(
     expect(onAfterSubmit.mock.contexts[0]).toBe(options);
   },
 );
+
+test("a failed handlers.reply override cannot replace a saved rating on close", async () => {
+  const post = vi
+    .spyOn(HttpClient.prototype, "post")
+    .mockImplementation(async () => Response.json({ success: true }));
+  const { form, onAfterSubmit } = await openTestForm("override");
+  await form.onScoreSubmit({ question: data.question, score: 4 });
+  post.mockResolvedValueOnce(new Response(null, { status: 500 }));
+  await expect(
+    form.onScoreSubmit({ question: data.question, score: 2 }),
+  ).rejects.toThrow("Couldn't submit feedback");
+  form.onClose();
+  expect(onAfterSubmit).toHaveBeenCalledExactlyOnceWith({
+    ...data,
+    comment: "",
+  });
+});
 
 test.each([undefined, "123"])(
   "an empty HTTP 200 acknowledges a score with previous ID %s",

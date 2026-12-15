@@ -267,8 +267,7 @@ export async function feedback(
 export async function readScoreResponse(response: Response | undefined) {
   if (!response?.ok) throw new Error(FEEDBACK_SUBMIT_ERROR);
   const body = (await response.text()).trim();
-  const result = body ? JSON.parse(body) : undefined;
-  return { feedbackId: result?.feedbackId };
+  return body ? JSON.parse(body) : {};
 }
 
 export class AutoFeedback {
@@ -408,7 +407,7 @@ export class AutoFeedback {
       }
 
       const response = await submitReply(reply);
-      if (response?.ok) return response.json();
+      if (response?.ok) return readScoreResponse(response);
     };
 
     const handlers: FeedbackPromptHandlerCallbacks = {

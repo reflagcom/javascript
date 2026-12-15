@@ -1,3 +1,4 @@
+import { FEEDBACK_SUBMIT_ERROR } from "../constants";
 import {
   FeedbackScoreSubmission,
   FeedbackSubmission,
@@ -48,13 +49,16 @@ export function createFeedbackSubmissionHandlers(
           ...data,
           feedbackId: sentId,
         });
+        // A custom handler delegating to handlers.reply can resolve without
+        // an acknowledgement on HTTP failure. Only record successful saves.
+        if (!result) throw new Error(FEEDBACK_SUBMIT_ERROR);
+        const savedId = result.feedbackId || sentId;
         // Responses can arrive out of order. An update may acknowledge the
         // latest rating without returning the ID from an earlier save.
         if (request > latestSaved) {
           latestSaved = request;
           savedScore = data;
         }
-        const savedId = result.feedbackId || sentId;
         if (savedId && request > latestId) {
           latestId = request;
           feedbackId = savedId;
