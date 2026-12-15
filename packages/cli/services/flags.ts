@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { authRequest } from "../utils/auth.js";
 import type { FlagForTypes } from "../utils/gen.js";
+import type { JSONValue } from "../utils/json.js";
 import { EnvironmentQuerySchema } from "../utils/schemas.js";
 
 const FlagSchema = z.object({
@@ -78,10 +79,7 @@ export async function listFlagValues(
         `${flagsPath(appId)}/${encodeURIComponent(id)}/targeting`,
       ),
     );
-    const byEnvironment = new Map<
-      string,
-      (typeof versions)[number]["variants"]
-    >();
+    const byEnvironment = new Map<string, JSONValue[]>();
     const unexpected = () =>
       new Error(
         `Unexpected current-version response for flag ${JSON.stringify(key)}`,
@@ -91,14 +89,14 @@ export async function listFlagValues(
       if (!production.has(environment.id)) continue;
       if (!currentVersion || byEnvironment.has(environment.id))
         throw unexpected();
-      byEnvironment.set(environment.id, variants);
+      // A variant key can have a different value in each environment.
+      byEnvironment.set(environment.id, Object.values(variants));
     }
     flags.push({
       key,
       flagType,
-      // A variant key can have a different value in each environment.
-      values: sortedProductionIds.flatMap((productionId) =>
-        Object.values(byEnvironment.get(productionId) ?? {}),
+      values: sortedProductionIds.flatMap(
+        (productionId) => byEnvironment.get(productionId) ?? [],
       ),
     });
   }
