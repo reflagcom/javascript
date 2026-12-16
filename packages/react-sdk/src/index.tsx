@@ -1,6 +1,5 @@
 "use client";
 
-import { deepEqual } from "fast-equals";
 import React, {
   createContext,
   ReactNode,
@@ -162,23 +161,23 @@ function markContextPairCompared(
   return false;
 }
 
-function contextValueEqual(
+// Flags and context can contain any JSON keys, including `constructor`.
+function jsonValueEqual(
   a: unknown,
   b: unknown,
-  compared: ComparedContextPairs,
+  compared?: ComparedContextPairs,
 ): boolean {
   if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  compared ??= new WeakMap();
   if (Array.isArray(a) || Array.isArray(b)) {
     return (
       Array.isArray(a) &&
       Array.isArray(b) &&
       a.length === b.length &&
       (markContextPairCompared(a, b, compared) ||
-        a.every((value, index) => contextValueEqual(value, b[index], compared)))
+        a.every((value, index) => jsonValueEqual(value, b[index], compared)))
     );
-  }
-  if (!a || !b || typeof a !== "object" || typeof b !== "object") {
-    return false;
   }
   return contextPartEqual(
     a as Record<string, unknown>,
@@ -203,7 +202,7 @@ function contextPartEqual(
   return aKeys.every(
     (key) =>
       Object.prototype.hasOwnProperty.call(b, key) &&
-      contextValueEqual(a[key], b[key], compared),
+      jsonValueEqual(a[key], b[key], compared),
   );
 }
 
@@ -706,7 +705,7 @@ function createFlagStore(client: ReflagClient, key: FlagKey) {
       const flag = Object.prototype.hasOwnProperty.call(flags, key)
         ? flags[key]
         : undefined;
-      if (!snapshot || !flag || !deepEqual(snapshot.value, flag.value))
+      if (!snapshot || !flag || !jsonValueEqual(snapshot.value, flag.value))
         snapshot = flag;
       return snapshot;
     },
@@ -748,7 +747,7 @@ function useFlagValue(
   const value =
     previous?.client === client &&
     previous.key === key &&
-    deepEqual(previous.value, currentValue)
+    jsonValueEqual(previous.value, currentValue)
       ? previous.value
       : currentValue;
   // Only committed renders replace the cache; abandoned renders must not affect it.

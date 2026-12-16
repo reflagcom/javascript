@@ -573,10 +573,8 @@ export class ReflagClient {
           if (this.hooks.hasListeners("flagUpdated")) {
             this.hooks.trigger(
               "flagUpdated",
-              {
-                key,
-                flag: flag && copyJSON(flag),
-              },
+              // All listeners share the envelope. Keep the routing key stable.
+              Object.freeze({ key, flag: flag && copyJSON(flag) }),
               (error) =>
                 this.logger.error("error in flagUpdated listener", error),
             );

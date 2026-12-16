@@ -458,6 +458,34 @@ describe("direct-value hooks", () => {
     expect(view.container.textContent).toBe("false");
   });
 
+  test("keeps JSON with a constructor property stable on the older client fallback", () => {
+    const value = { constructor: { enabled: true } };
+    const client = create({ ...state(), flags: { settings: selected(value) } });
+    Object.defineProperty(client, "getFlagValueToken", { value: undefined });
+    const { result, rerender } = renderHook(() => useFlag("settings", null), {
+      wrapper: clientProvider(client),
+    });
+    const first = result.current;
+    expect(first).toEqual(value);
+    act(() => client.updateFlags({ settings: selected(value, "other") }));
+    rerender();
+    expect(result.current).toBe(first);
+    const next = { constructor: { enabled: false } };
+    act(() => client.updateFlags({ settings: selected(next) }));
+    expect(result.current).toEqual(next);
+  });
+
+  test("an earlier listener cannot redirect a React subscription by rewriting the event key", () => {
+    const client = create();
+    client.on("flagUpdated", (event) => Reflect.set(event, "key", "other"));
+    const { result } = renderHook(() => useFlag("release"), {
+      wrapper: clientProvider(client),
+    });
+    expect(result.current).toBe(true);
+    act(() => client.setFlagOverride("release", false));
+    expect(result.current).toBe(false);
+  });
+
   test("resubscribes to the new client and supports older external v2 clients", () => {
     const previous = create();
     const next = create();

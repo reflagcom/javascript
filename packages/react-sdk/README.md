@@ -503,6 +503,8 @@ This App Router approach leverages Server Components for server-side flag fetchi
 
 The `<ReflagClientProvider>` is a lower-level component that accepts a `ReflagClient` instance. This is useful for advanced use cases where you need full control over client initialization or want to share a client instance across multiple parts of your application.
 
+If you use TypeScript, make sure your application and `@reflag/react-sdk` resolve the same version of `@reflag/browser-sdk`. The provider expects the concrete `ReflagClient` type, and TypeScript treats classes from different versions as distinct.
+
 In most cases you should initialize the client before rendering this provider. If you pass an idle client, a `useFlagSuspense()` call can initialize the client on demand; otherwise, you must initialize the client yourself.
 
 ### Usage

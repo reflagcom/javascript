@@ -94,10 +94,35 @@ export type FlagValues = Record<string, FlagValue | undefined>;
 
 /** An initial flag, a change to its effective JSON value, or a removal. */
 export type FlagUpdatedEvent = {
-  key: string;
+  readonly key: string;
   /** The evaluated result including overrides, or undefined on removal. */
-  flag: RawFlag | undefined;
+  readonly flag: RawFlag | undefined;
 };
+
+// Compare validated flag data by its own keys. `constructor` is ordinary JSON,
+// not a reliable way to identify an object's type.
+function equalFlagData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a)) {
+    return (
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((value, index) => equalFlagData(value, b[index]))
+    );
+  }
+  if (!isObject(a) || !isObject(b)) return false;
+  // The initial empty map and the first evaluated snapshot have distinct prototypes.
+  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(b, key) &&
+        equalFlagData(a[key], b[key]),
+    )
+  );
+}
 
 type Config = {
   timeoutMs: number;
@@ -623,8 +648,8 @@ export class FlagsClient {
     const updatedFlags = this.mergeFlags(this.fetchedFlags, this.flagOverrides);
     // Overrides hide fetched metadata, but opt-in subscribers still need updates.
     if (
-      deepEqual(this.flags, updatedFlags) &&
-      deepEqual(this.lastUpdatedOptInMetadata, this.optInMetadata)
+      equalFlagData(this.flags, updatedFlags) &&
+      equalFlagData(this.lastUpdatedOptInMetadata, this.optInMetadata)
     )
       return false;
     const previous = this.flags;
@@ -642,7 +667,7 @@ export class FlagsClient {
       if (
         flag &&
         Object.prototype.hasOwnProperty.call(previous, key) &&
-        deepEqual(previous[key].value, flag.value)
+        equalFlagData(previous[key].value, flag.value)
       )
         continue;
       if (flag) {

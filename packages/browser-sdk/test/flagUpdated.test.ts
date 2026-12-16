@@ -153,6 +153,25 @@ describe("flagUpdated", () => {
     expect(observed[1].flag?.value).toBeNull();
   });
 
+  test("compares JSON properties named constructor as ordinary data", () => {
+    const settings = selectedFlag({ constructor: { enabled: true }, limit: 1 });
+    const client = create({ settings });
+    const updated = vi.fn();
+    const raw = vi.fn();
+    client.on("flagUpdated", updated);
+    client.on("flagsUpdated", raw);
+    client.updateFlags({
+      settings: selectedFlag({ limit: 1, constructor: { enabled: true } }),
+    });
+    expect(raw).not.toHaveBeenCalled();
+    client.updateFlags({ settings: { ...settings, variantKey: "other" } });
+    expect(raw).toHaveBeenCalledOnce();
+    expect(updated).not.toHaveBeenCalled();
+    const changed = selectedFlag({ constructor: { enabled: false }, limit: 1 });
+    client.updateFlags({ settings: changed });
+    expect(updated.mock.calls).toEqual([[{ key: "settings", flag: changed }]]);
+  });
+
   test("distinguishes unresolved flags from removals, including inherited names", () => {
     const client = create({});
     const updates: FlagUpdatedEvent[] = [];
