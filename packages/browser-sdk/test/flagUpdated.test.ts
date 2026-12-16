@@ -9,6 +9,7 @@ import {
   type StorageAdapter,
 } from "../src";
 import { type FlagsFetchResult, FlagsClient } from "../src/flag/flags";
+import * as sse from "../src/sse";
 import { deferred } from "./deferred";
 import { flagsResult, selectedFlag } from "./mocks/handlers";
 
@@ -100,6 +101,51 @@ describe("flagUpdated", () => {
     first.resolve(undefined);
     await firstContext;
     expect(ready).toHaveBeenCalledOnce();
+  });
+
+  test("reconciles live updates received while an initial listener switches context", async () => {
+    const channel = vi
+      .spyOn(sse, "openAblySSEChannel")
+      .mockReturnValue({ close: () => undefined } as ReturnType<
+        typeof sse.openAblySSEChannel
+      >);
+    const client = new ReflagClient({
+      publishableKey: "live-context",
+      bootstrappedState: {
+        protocolVersion: 2,
+        context: { user: { id: "alice" } },
+        flags: { flagA: selectedFlag(true) },
+        flagStateVersion: 1,
+      },
+      enableLiveFlagUpdates: true,
+      enableTracking: false,
+      feedback: { enableAutoFeedback: false },
+      toolbar: false,
+    });
+    clients.push(client);
+    const fetch = deferred<FlagsFetchResult>();
+    vi.spyOn(FlagsClient.prototype, "fetchFlags").mockReturnValueOnce(
+      fetch.promise,
+    );
+    const refresh = vi
+      .spyOn(FlagsClient.prototype, "refreshFlags")
+      .mockResolvedValue(undefined);
+    client.on("flagUpdated", ({ flag }) => {
+      if (flag?.value === true) void client.setContext({ user: { id: "bob" } });
+    });
+    const initializing = client.initialize();
+    await vi.waitFor(() => expect(channel).toHaveBeenCalled());
+    channel.mock.calls
+      .at(-1)![0]
+      .callback({ name: "flags-updated", data: { flagStateVersion: 3 } });
+    expect(refresh).not.toHaveBeenCalled();
+    fetch.resolve({
+      success: true,
+      flagStateVersion: 2,
+      flags: { flagA: selectedFlag(false) },
+    });
+    await initializing;
+    expect(refresh).toHaveBeenCalledWith(3);
   });
 
   test("publishes flags fetched before initialization without a raw update", async () => {
@@ -211,6 +257,27 @@ describe("flagUpdated", () => {
     ]);
     client.setFlagOverride("flagA", undefined);
     expect(values.at(-1)?.flag?.value).toBe(true);
+  });
+
+  test("retries denied browser storage before replacing saved overrides", async () => {
+    const key = "__reflag_overrides_v2";
+    localStorage.setItem(key, JSON.stringify({ flagB: "cached" }));
+    const client = create(flagsResult);
+    const read = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementationOnce(() => {
+        throw Object.assign(new Error("denied"), { name: "SecurityError" });
+      });
+    await client.initialize();
+    expect(read).toHaveBeenCalledWith(key);
+    read.mockRestore();
+    client.setFlagOverride("flagA", false);
+    await vi.waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(key)!)).toEqual({
+        flagA: false,
+        flagB: "cached",
+      }),
+    );
   });
 
   test("retains pending edits until saved overrides can be read", async () => {

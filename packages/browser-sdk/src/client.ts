@@ -648,8 +648,6 @@ export class ReflagClient {
         this.logger.error("error initializing pubsub", e);
       });
     }
-    this.reconcileFlagsWithLatestPubSubVersion();
-
     if (!this.config.bootstrapped) {
       if (this.context.user && this.config.enableTracking) {
         this.user().catch((e) => {
@@ -673,6 +671,7 @@ export class ReflagClient {
     }
     if (this.getState() === "stopped") return;
     this.initialLoadComplete = true;
+    this.reconcileFlagsWithLatestPubSubVersion();
     this.logger.info(
       "Reflag initialized in " +
         Math.round(Date.now() - start) +
@@ -1003,7 +1002,7 @@ export class ReflagClient {
       }
     }
 
-    this.reconcileFlagsWithLatestPubSubVersion();
+    if (!pendingUpdate) this.reconcileFlagsWithLatestPubSubVersion();
   }
 
   /**
@@ -1484,6 +1483,7 @@ export class ReflagClient {
     this.resumeInitialization?.();
     this.resumeInitialization = undefined;
     if (this.initialLoadComplete && this.state === "initializing") {
+      this.reconcileFlagsWithLatestPubSubVersion();
       this.setState("initialized");
     }
   }

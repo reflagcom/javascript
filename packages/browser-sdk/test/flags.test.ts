@@ -439,6 +439,32 @@ describe("v2 snapshots", () => {
     expect(client.getFlagStateVersion()).toBe(2);
   });
 
+  test("queued switches cannot cache a newer context under the previous key", async () => {
+    const cache = new FlagCache({
+      storage: createNoopStorageAdapter(),
+      staleTimeMs: 60_000,
+      expireTimeMs: 60_000,
+    });
+    const reads = vi.spyOn(cache, "get");
+    const writes = vi.spyOn(cache, "set");
+    const { client, get } = setup({ cache });
+    const changes: Promise<boolean>[] = [];
+    client.onUpdated(() => {
+      if (changes.length === 0)
+        changes.push(client.setContext({ user: { id: "bob" } }));
+      else if (changes.length === 1)
+        changes.push(client.setContext({ user: { id: "carol" } }));
+    });
+    client.setFetchedFlags(flagsResult);
+    expect(await Promise.all(changes)).toEqual([false, true]);
+    expect(reads.mock.calls[0][0]).toContain("bob");
+    expect(reads.mock.calls[1][0]).toContain("carol");
+    expect(writes.mock.calls.map(([key]) => key)).toEqual([
+      reads.mock.calls[1][0],
+    ]);
+    expect(get).toHaveBeenCalledOnce();
+  });
+
   test("only the latest overlapping context update is accepted", async () => {
     const { client, get } = setup();
     const first = deferred<Response>();

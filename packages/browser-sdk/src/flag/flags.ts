@@ -244,6 +244,7 @@ type FlagsClientOptions = Partial<Config> & {
  */
 export class FlagsClient {
   private initialized = false;
+  private stopped = false;
   private bootstrapped = false;
   private initializationComplete = false;
   private flagStateAvailable = false;
@@ -319,7 +320,9 @@ export class FlagsClient {
       rateLimiter ?? new RateLimiter(FLAG_EVENTS_PER_MIN, this.logger);
     this.enqueueBulkEvent = enqueueBulkEvent;
     this.onFlagUpdated = onFlagUpdated;
-    this.storage = (cache ? undefined : storage) ?? getDefaultStorageAdapter();
+    this.storage =
+      (cache ? undefined : storage) ??
+      getDefaultStorageAdapter(storageOverridesKey);
     this.cache =
       cache ??
       this.setupCache(this.config.staleTimeMs, this.config.expireTimeMs);
@@ -385,6 +388,9 @@ export class FlagsClient {
    * Stop the client.
    */
   public stop() {
+    // The final loading notification can synchronously re-read opt-in flags.
+    this.stopped = true;
+    this.optInFlagsRequested = false;
     this.supersedeOptInFlagsLoading(false);
     this.contextFetchVersion++;
     this.abortController.abort();
@@ -419,6 +425,7 @@ export class FlagsClient {
   }
 
   requestOptInFlags() {
+    if (this.stopped) return;
     this.optInFlagsRequested = true;
 
     if (
@@ -974,6 +981,10 @@ export class FlagsClient {
 
     const cacheKey = this.fetchParams().toString();
     const cachedItem = await this.cache.get(cacheKey);
+    // fetchFlags reads the current context. Never pair a newer context with
+    // the cache key captured before this asynchronous read.
+    if (requestContextVersion !== this.contextFetchVersion)
+      return { flags: {} };
 
     if (cachedItem) {
       if (!cachedItem.stale) return cachedItem;

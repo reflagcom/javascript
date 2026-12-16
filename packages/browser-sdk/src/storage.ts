@@ -66,7 +66,7 @@ export function removeItem(key: string): void {
   }
 }
 
-export function getLocalStorageAdapter(): StorageAdapter {
+export function getLocalStorageAdapter(strictReadKey?: string): StorageAdapter {
   try {
     if (
       typeof localStorage === "undefined" ||
@@ -84,7 +84,10 @@ export function getLocalStorageAdapter(): StorageAdapter {
   }
 
   return {
-    getItem: async (key) => getItem(key),
+    // A read-modify-write operation must distinguish a denied read from a
+    // missing entry. Other callers can still treat inaccessible data as absent.
+    getItem: async (key) =>
+      key === strictReadKey ? localStorage.getItem(key) : getItem(key),
     setItem: async (key, value) => {
       setItem(key, value);
     },
@@ -94,7 +97,9 @@ export function getLocalStorageAdapter(): StorageAdapter {
   };
 }
 
-export function getDefaultStorageAdapter(): StorageAdapter {
+export function getDefaultStorageAdapter(
+  strictReadKey?: string,
+): StorageAdapter {
   if (IS_SERVER) return createNoopStorageAdapter();
-  return getLocalStorageAdapter();
+  return getLocalStorageAdapter(strictReadKey);
 }

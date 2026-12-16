@@ -1098,6 +1098,36 @@ describe("opt-in hooks", () => {
     expect(result.current.flags).toHaveLength(1);
   });
 
+  test("stopping during a context fetch does not restart opt-in loading", async () => {
+    const pending = gate();
+    const client = create({ ...state(), flags: {} });
+    await client.initialize();
+    server.use(
+      http.get(/\/flags\/evaluated$/, async () => {
+        await pending.promise;
+        return HttpResponse.json(response);
+      }),
+    );
+    const { result } = renderHook(() => useOptInFlags(), {
+      wrapper: clientProvider(client),
+    });
+    let updating!: Promise<void>;
+    act(() => {
+      updating = client.setContext({ user: { id: "bob" } });
+    });
+    expect(result.current.isLoading).toBe(true);
+    try {
+      await act(() => client.stop());
+      expect(result.current.isLoading).toBe(false);
+    } finally {
+      await act(async () => {
+        pending.resolve();
+        await updating;
+      });
+    }
+    expect(result.current.isLoading).toBe(false);
+  });
+
   test("preserves opt-in Suspense and releases it after metadata failure", async () => {
     const pending = gate();
     server.use(
