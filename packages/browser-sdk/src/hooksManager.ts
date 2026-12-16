@@ -40,14 +40,9 @@ export type TrackEvent = {
  */
 export class HooksManager {
   private hooks: {
-    stateUpdated: ((arg0: State) => void)[];
-    check: ((arg0: CheckEvent) => void)[];
-    flagsUpdated: ((arg0: RawFlags) => void)[];
-    flagUpdated: ((arg0: FlagUpdatedEvent) => void)[];
-    optInFlagsLoadingUpdated: ((arg0: boolean) => void)[];
-    user: ((arg0: UserContext) => void)[];
-    company: ((arg0: CompanyContext) => void)[];
-    track: ((arg0: TrackEvent) => void)[];
+    [K in Exclude<keyof HookArgs, "featuresUpdated">]: Array<
+      (arg: HookArgs[K]) => void
+    >;
   } = {
     stateUpdated: [],
     check: [],
@@ -89,10 +84,19 @@ export class HooksManager {
   trigger<THookType extends keyof HookArgs>(
     event: THookType,
     arg: HookArgs[THookType],
+    onError?: (error: unknown) => void,
   ): void {
     const hooks = this.hooks[this._adjustEvent(event)] as Array<
-      (value: HookArgs[THookType]) => void
+      (value: HookArgs[THookType]) => unknown
     >;
-    hooks.forEach((hook) => hook(arg));
+    hooks.forEach((hook) => {
+      try {
+        const result = hook(arg);
+        if (onError && result instanceof Promise) void result.catch(onError);
+      } catch (error) {
+        if (!onError) throw error;
+        onError(error);
+      }
+    });
   }
 }

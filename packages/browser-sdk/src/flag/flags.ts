@@ -200,6 +200,11 @@ export type BootstrappedState = {
   flagStateVersion?: number;
 };
 
+type FlagUpdateBatch = {
+  changes: FlagUpdatedEvent[];
+  raw?: RawFlags;
+};
+
 type FlagsClientOptions = Partial<Config> & {
   bootstrappedState?: Omit<BootstrappedState, "context">;
   cache?: FlagCache;
@@ -229,7 +234,9 @@ export class FlagsClient {
   private flags: RawFlags = {};
   private readonly flagValueTokens = new Map<string, object>();
   private readonly onFlagUpdated?: (event: FlagUpdatedEvent) => void;
-  private pendingFlagUpdates?: FlagUpdatedEvent[];
+  private readonly updatedListeners = new Set<(flags: RawFlags) => void>();
+  private pendingFlagUpdates?: FlagUpdateBatch[];
+  private publishedDuringOverrideLoad?: Set<object>;
   private contextFetchVersion = 0;
   private optInMetadata: Record<string, RawFlagOptIn> = Object.create(null);
   private lastUpdatedOptInMetadata: Record<string, RawFlagOptIn> =
@@ -313,7 +320,12 @@ export class FlagsClient {
 
     let initializationSucceeded = false;
     try {
+      // Overrides can change while storage is pending. Remember exactly which
+      // value identities were already published, not just their keys.
+      const published = new Set<object>();
+      this.publishedDuringOverrideLoad = published;
       const cachedOverrides = await this.getOverridesCache();
+      this.publishedDuringOverrideLoad = undefined;
       if (Object.keys(cachedOverrides).length > 0) {
         this.flagOverrides = { ...cachedOverrides, ...this.flagOverrides };
       }
@@ -321,21 +333,23 @@ export class FlagsClient {
       if (this.bootstrapped) {
         // Bootstrap values are readable before initialization. Publish them once,
         // after applying cached overrides, without inventing a raw-data update.
-        const previous = this.flags;
-        this.updateFlags(false);
-        const rawChanged = this.flags !== previous;
-        this.publishFlagUpdates(
-          Object.entries(this.flags).map(([key, flag]) => ({ key, flag })),
-        );
-        if (rawChanged) this.triggerFlagsUpdated();
+        const rawChanged = this.updateFlags(false);
+        const initial = Object.entries(this.flags)
+          .filter(([key]) => !published.has(this.flagValueTokens.get(key)!))
+          .map(([key, flag]) => ({ key, flag }));
+        this.publishFlagUpdates({
+          changes: initial,
+          raw: rawChanged ? this.flags : undefined,
+        });
       } else {
         const requestContextVersion = this.contextFetchVersion;
-        this.applyFetchedFlagsResult(
+        const applied = this.applyFetchedFlagsResult(
           await this.maybeFetchFlags(requestContextVersion),
           true,
           requestContextVersion,
         );
-        this.updateFlags();
+        // If a newer snapshot won the race, still apply cached overrides.
+        if (!applied) this.updateFlags();
       }
       initializationSucceeded = true;
     } finally {
@@ -358,6 +372,7 @@ export class FlagsClient {
     this.supersedeOptInFlagsLoading(false);
     this.contextFetchVersion++;
     this.abortController.abort();
+    this.updatedListeners.clear();
     if (this.pendingFlagUpdates) this.pendingFlagUpdates.length = 0;
   }
 
@@ -611,7 +626,7 @@ export class FlagsClient {
       deepEqual(this.flags, updatedFlags) &&
       deepEqual(this.lastUpdatedOptInMetadata, this.optInMetadata)
     )
-      return;
+      return false;
     const previous = this.flags;
     this.flags = updatedFlags;
     this.lastUpdatedOptInMetadata = this.optInMetadata;
@@ -630,14 +645,17 @@ export class FlagsClient {
         deepEqual(previous[key].value, flag.value)
       )
         continue;
-      if (flag) this.flagValueTokens.set(key, {});
-      else this.flagValueTokens.delete(key);
+      if (flag) {
+        const token = {};
+        this.flagValueTokens.set(key, token);
+        if (triggerEvent) this.publishedDuringOverrideLoad?.add(token);
+      } else {
+        this.flagValueTokens.delete(key);
+      }
       if (triggerEvent) changes.push({ key, flag });
     }
-    if (triggerEvent) {
-      this.publishFlagUpdates(changes);
-      this.triggerFlagsUpdated();
-    }
+    if (triggerEvent) this.publishFlagUpdates({ changes, raw: updatedFlags });
+    return true;
   }
 
   setFlagOverride(key: string, value: FlagValue | undefined) {
@@ -666,17 +684,10 @@ export class FlagsClient {
     return value === undefined ? undefined : copyJSON(value);
   }
 
-  /**
-   * Register a callback to be called when the flags are updated.
-   * Flags are not guaranteed to have actually changed when the callback is called.
-   *
-   * @param callback this will be called when the flags are updated.
-   * @returns a function that can be called to remove the listener
-   */
-  onUpdated(callback: () => void) {
-    this.eventTarget.addEventListener("flagsUpdated", callback, {
-      signal: this.abortController.signal,
-    });
+  /** Receive the result snapshot for each update, including metadata changes. */
+  onUpdated(callback: (flags: RawFlags) => void) {
+    if (!this.abortController.signal.aborted)
+      this.updatedListeners.add(callback);
   }
 
   /**
@@ -967,7 +978,7 @@ export class FlagsClient {
     if (!this.setOptInMetadata(result.flags, result.flagStateVersion))
       return false;
     this.updateFlags(false);
-    this.triggerFlagsUpdated();
+    this.publishFlagUpdates({ changes: [], raw: this.flags });
     return true;
   }
 
@@ -1058,30 +1069,30 @@ export class FlagsClient {
     return mergedFlags;
   }
 
-  private publishFlagUpdates(updates: FlagUpdatedEvent[]) {
-    if (
-      !this.onFlagUpdated ||
-      this.abortController.signal.aborted ||
-      !updates.length
-    )
-      return;
+  private publishFlagUpdates(batch: FlagUpdateBatch) {
+    if (this.abortController.signal.aborted) return;
+    // A listener can replace this.flags by changing an override. Finish the
+    // current batch, including its raw snapshot, before delivering that change.
     if (this.pendingFlagUpdates) {
-      for (const update of updates) this.pendingFlagUpdates.push(update);
+      this.pendingFlagUpdates.push(batch);
       return;
     }
 
-    // A listener can change an override. Finish the current batch for every
-    // listener before delivering those nested changes in insertion order.
-    this.pendingFlagUpdates = updates;
+    const batches = [batch];
+    this.pendingFlagUpdates = batches;
     try {
-      for (const update of updates) this.onFlagUpdated(update);
+      for (const { changes, raw } of batches) {
+        for (const change of changes) {
+          if (this.abortController.signal.aborted) return;
+          this.onFlagUpdated?.(change);
+        }
+        if (raw) {
+          for (const listener of this.updatedListeners) listener(raw);
+        }
+      }
     } finally {
       this.pendingFlagUpdates = undefined;
     }
-  }
-
-  private triggerFlagsUpdated() {
-    this.eventTarget.dispatchEvent({ type: "flagsUpdated" });
   }
 
   private setupCache(staleTimeMs = 0, expireTimeMs = FLAGS_EXPIRE_MS) {

@@ -536,6 +536,8 @@ Other events include:
 - `company`: Company information updated (sometimes to the `group` call used in tracking terminology)
 - `track`: Track event occurred.
 
+If a listener changes an override, the client finishes delivering the current `flagUpdated` events and `flagsUpdated` snapshot before notifying listeners about the override. Errors in these listeners are logged without interrupting other listeners or initialization.
+
 To stop listening, call the function returned by `on()` or pass the same event name and handler to `off()`.
 
 ## Zero PII

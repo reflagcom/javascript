@@ -4,12 +4,14 @@ import {
   type BootstrappedState,
   type FlagUpdatedEvent,
   ReflagClient,
+  type StorageAdapter,
 } from "../src";
 import { FlagsClient } from "../src/flag/flags";
+import { deferred } from "./deferred";
 import { flagsResult, selectedFlag } from "./mocks/handlers";
 
 const clients: ReflagClient[] = [];
-function create(flags?: BootstrappedState["flags"]) {
+function create(flags?: BootstrappedState["flags"], storage?: StorageAdapter) {
   const client = new ReflagClient({
     publishableKey: "test-key-flag-updated",
     user: { id: "alice" },
@@ -19,6 +21,7 @@ function create(flags?: BootstrappedState["flags"]) {
       context: { user: { id: "alice" } },
       flagStateVersion: 1,
     },
+    storage,
     toolbar: false,
     feedback: { enableAutoFeedback: false },
   });
@@ -81,6 +84,28 @@ describe("flagUpdated", () => {
     ]);
     expect(raw).toHaveBeenCalledOnce();
     expect(raw).toHaveBeenCalledWith(client.getFlagResults());
+  });
+
+  test("does not replay overrides applied while bootstrap storage is pending", async () => {
+    const cache = deferred<string | null>();
+    const client = create(flagsResult, {
+      getItem: async (key) =>
+        key === "__reflag_overrides_v2" ? cache.promise : null,
+      setItem: async () => undefined,
+    });
+    const values: FlagUpdatedEvent[] = [];
+    client.on("flagUpdated", (event) => values.push(event));
+    const initializing = client.initialize();
+    client.setFlagOverride("flagA", false);
+    expect(client.getFlagResults().flagA.value).toBe(false);
+    cache.resolve(JSON.stringify({ flagA: true, flagB: "cached" }));
+    await initializing;
+    expect(values.map(({ key, flag }) => [key, flag?.value])).toEqual([
+      ["flagA", false],
+      ["flagB", "cached"],
+    ]);
+    client.setFlagOverride("flagA", undefined);
+    expect(values.at(-1)?.flag?.value).toBe(true);
   });
 
   test("keeps metadata updates on flagsUpdated and its alias, not flagUpdated", () => {
@@ -197,6 +222,51 @@ describe("flagUpdated", () => {
     },
   );
 
+  test("delivers the original raw selection before an override set by a value listener", () => {
+    const client = create({});
+    const order: string[] = [];
+    const original = selectedFlag(false, "off", "v1");
+    client.on("flagUpdated", ({ flag }) => {
+      order.push(`value:${flag?.value}`);
+      if (flag?.value === false) client.setFlagOverride("flagA", true);
+    });
+    const raw = vi.fn();
+    const alias = vi.fn();
+    client.on("flagsUpdated", (flags) => {
+      order.push(`raw:${flags.flagA.value}`);
+      raw(flags);
+    });
+    client.on("featuresUpdated", alias);
+    client.updateFlags({ flagA: original });
+    expect(order).toEqual([
+      "value:false",
+      "raw:false",
+      "value:true",
+      "raw:true",
+    ]);
+    expect(raw.mock.calls).toEqual([
+      [{ flagA: original }],
+      [client.getFlagResults()],
+    ]);
+    expect(alias.mock.calls).toEqual(raw.mock.calls);
+  });
+
+  test("keeps nested metadata-only updates in order for every raw subscriber", () => {
+    const client = create({});
+    const first = selectedFlag(true, "first");
+    const second = selectedFlag(true, "second");
+    const values = vi.fn();
+    const raw = vi.fn();
+    client.on("flagUpdated", values);
+    client.on("flagsUpdated", ({ flagA }) => {
+      if (flagA.variantKey === "first") client.updateFlags({ flagA: second });
+    });
+    client.on("flagsUpdated", raw);
+    client.updateFlags({ flagA: first });
+    expect(raw.mock.calls).toEqual([[{ flagA: first }], [{ flagA: second }]]);
+    expect(values).toHaveBeenCalledOnce();
+  });
+
   test("delivers value changes before raw subscribers can change overrides", () => {
     const client = create({});
     const updated = vi.fn();
@@ -209,23 +279,67 @@ describe("flagUpdated", () => {
     ]);
   });
 
-  test("resets the queue after an exception and respects unsubscribe and stop", async () => {
-    const client = create({});
-    const off = client.on("flagUpdated", () => {
-      client.setFlagOverride("a", true);
-      throw new Error("listener failed");
+  test("reports async listener failures without blocking bootstrap", async () => {
+    const client = create({ flagA: selectedFlag(true) });
+    const log = vi
+      .spyOn(client.logger, "error")
+      .mockImplementation(() => undefined);
+    const failure = new Error("async listener failed");
+    client.on("flagUpdated", async () => {
+      throw failure;
     });
     const updated = vi.fn();
     client.on("flagUpdated", updated);
-    expect(() => client.updateFlags({ a: selectedFlag(false) })).toThrow(
-      "listener failed",
+    await client.initialize();
+    expect(client.getState()).toBe("initialized");
+    expect(updated).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("flagUpdated"),
+      failure,
+    );
+  });
+
+  test("listener errors do not interrupt initialization, later keys or queued batches", async () => {
+    const client = create();
+    const log = vi
+      .spyOn(client.logger, "error")
+      .mockImplementation(() => undefined);
+    const failure = new Error("listener failed");
+    const off = client.on("flagUpdated", ({ key, flag }) => {
+      if (key === "flagA" && flag?.value === true) {
+        client.setFlagOverride(key, false);
+        throw failure;
+      }
+    });
+    const updated = vi.fn();
+    const raw = vi.fn();
+    client.on("flagUpdated", updated);
+    client.on("flagsUpdated", () => {
+      throw failure;
+    });
+    client.on("featuresUpdated", raw);
+    await client.initialize();
+    expect(client.getState()).toBe("initialized");
+    expect(updated.mock.calls.map(([event]) => event.key)).toEqual([
+      "flagA",
+      "flagB",
+      "flagA",
+    ]);
+    expect(raw.mock.calls).toEqual([[flagsResult], [client.getFlagResults()]]);
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("flagUpdated"),
+      failure,
+    );
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("flagsUpdated"),
+      failure,
     );
     off();
-    client.setFlagOverride("a", undefined);
+    client.setFlagOverride("flagA", undefined);
+    expect(updated).toHaveBeenCalledTimes(4);
     await client.stop();
     client.updateFlags({});
-    expect(updated.mock.calls).toEqual([
-      [{ key: "a", flag: selectedFlag(false) }],
-    ]);
+    expect(updated).toHaveBeenCalledTimes(4);
+    expect(raw).toHaveBeenCalledTimes(3);
   });
 });

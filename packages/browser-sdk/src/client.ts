@@ -571,10 +571,15 @@ export class ReflagClient {
         storage: opts.storage,
         onFlagUpdated: ({ key, flag }) => {
           if (this.hooks.hasListeners("flagUpdated")) {
-            this.hooks.trigger("flagUpdated", {
-              key,
-              flag: flag && copyJSON(flag),
-            });
+            this.hooks.trigger(
+              "flagUpdated",
+              {
+                key,
+                flag: flag && copyJSON(flag),
+              },
+              (error) =>
+                this.logger.error("error in flagUpdated listener", error),
+            );
           }
         },
         enqueueBulkEvent: bulkQueue
@@ -593,9 +598,11 @@ export class ReflagClient {
     }
 
     // Register hooks
-    this.flagsClient.onUpdated(() => {
+    this.flagsClient.onUpdated((flags) => {
       if (this.hooks.hasListeners("flagsUpdated")) {
-        this.hooks.trigger("flagsUpdated", this.flagsClient.getFlags());
+        this.hooks.trigger("flagsUpdated", copyJSON(flags), (error) =>
+          this.logger.error("error in flagsUpdated listener", error),
+        );
       }
     });
     this.flagsClient.onOptInFlagsLoadingUpdated((isLoading) => {
