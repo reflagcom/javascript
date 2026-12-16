@@ -92,7 +92,8 @@ export class HooksManager {
     hooks.forEach((hook) => {
       try {
         const result = hook(arg);
-        if (onError && result instanceof Promise) void result.catch(onError);
+        if (onError && result !== undefined)
+          void Promise.resolve(result).catch(onError);
       } catch (error) {
         if (!onError) throw error;
         onError(error);

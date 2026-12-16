@@ -336,7 +336,7 @@ export class FlagsClient {
     }
   }
 
-  async initialize() {
+  async initialize(onInitializing?: () => void) {
     if (this.initialized) {
       this.logger.warn("flags client already initialized");
       return;
@@ -345,12 +345,12 @@ export class FlagsClient {
 
     let initializationSucceeded = false;
     try {
-      // Overrides can change while storage is pending. Remember exactly which
-      // value identities were already published, not just their keys.
+      // State listeners can set overrides synchronously, before storage starts.
+      // Remember the published value identities, not just their keys.
       const published = new Set<object>();
       this.publishedDuringOverrideLoad = published;
+      onInitializing?.();
       const cachedOverrides = await this.getOverridesCache();
-      this.publishedDuringOverrideLoad = undefined;
       if (Object.keys(cachedOverrides).length > 0) {
         this.flagOverrides = { ...cachedOverrides, ...this.flagOverrides };
       }
@@ -378,6 +378,7 @@ export class FlagsClient {
       }
       initializationSucceeded = true;
     } finally {
+      this.publishedDuringOverrideLoad = undefined;
       this.initializationComplete = true;
 
       if (this.optInFlagsRequested) {

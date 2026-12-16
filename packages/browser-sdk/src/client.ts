@@ -618,9 +618,10 @@ export class ReflagClient {
       this.logger.warn(`"Reflag client already ${this.state}`);
       return;
     }
-    this.setState("initializing");
-
     const start = Date.now();
+    const flagsReady = this.flagsClient.initialize(() =>
+      this.setState("initializing"),
+    );
     const wantsPubSub = this.wantsPubSub();
     const hasPubSubTransport = this.hasPubSubTransport();
 
@@ -630,7 +631,7 @@ export class ReflagClient {
       );
     }
 
-    await this.flagsClient.initialize();
+    await flagsReady;
 
     // Open SSE after the initial flag load. The pubsub server replays the
     // latest flag-update message, including `flagStateVersion`, so

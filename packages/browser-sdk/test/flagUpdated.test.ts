@@ -1,3 +1,5 @@
+import { runInNewContext } from "node:vm";
+
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
@@ -84,6 +86,20 @@ describe("flagUpdated", () => {
     ]);
     expect(raw).toHaveBeenCalledOnce();
     expect(raw).toHaveBeenCalledWith(client.getFlagResults());
+  });
+
+  test("does not replay an override set by an initializing listener", async () => {
+    const client = create(flagsResult);
+    const values: FlagUpdatedEvent[] = [];
+    client.on("flagUpdated", (event) => values.push(event));
+    client.on("stateUpdated", (state) => {
+      if (state === "initializing") client.setFlagOverride("flagA", false);
+    });
+    await client.initialize();
+    expect(values.map(({ key, flag }) => [key, flag?.value])).toEqual([
+      ["flagA", false],
+      ["flagB", flagsResult.flagB.value],
+    ]);
   });
 
   test("does not replay overrides applied while bootstrap storage is pending", async () => {
@@ -315,6 +331,24 @@ describe("flagUpdated", () => {
     expect(log).toHaveBeenCalledWith(
       expect.stringContaining("flagUpdated"),
       failure,
+    );
+  });
+
+  test("reports listener rejections from another realm", async () => {
+    const client = create({ flagA: selectedFlag(true) });
+    const log = vi
+      .spyOn(client.logger, "error")
+      .mockImplementation(() => undefined);
+    const failure = new Error("listener failed in another realm");
+    const OtherPromise: PromiseConstructor = runInNewContext("Promise");
+    expect(OtherPromise).not.toBe(Promise);
+    client.on("flagUpdated", () => OtherPromise.reject(failure));
+    await client.initialize();
+    await vi.waitFor(() =>
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining("flagUpdated"),
+        failure,
+      ),
     );
   });
 

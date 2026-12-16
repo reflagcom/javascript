@@ -349,25 +349,38 @@ export type ReflagClientProviderProps = Omit<
   client: ReflagClient;
 };
 
-export function ReflagClientProvider({
-  client,
-  loadingComponent,
-  initialLoading = true,
-  suspense = false,
-  children,
-}: ReflagClientProviderProps) {
-  const hasInitialized = useRef(client.getState() === "initialized");
-  const [isLoading, setIsLoading] = useState(
-    hasInitialized.current || failedInitializations.has(client)
-      ? false
-      : initialLoading,
-  );
-  const loadingPromiseRef = useRef<LoadingPromiseState | null>(null);
+// Loading and flag snapshots must update at the same priority, even when
+// setContext is called inside a React transition.
+function createLoadingStore(client: ReflagClient) {
+  let hasInitialized = client.getState() === "initialized";
+  let loading: LoadingPromiseState | undefined;
+  let notify: (() => void) | undefined;
+
+  const finish = () => {
+    loading?.resolve();
+    loading = undefined;
+  };
+
+  const subscribe = (onChange: () => void) => {
+    notify = onChange;
+    const onState = (state: HookArgs["stateUpdated"]) => {
+      if (state === "initialized") {
+        failedInitializations.delete(client);
+        hasInitialized = true;
+      }
+      if (state === "initialized" || state === "stopped") finish();
+      onChange();
+    };
+    const unsubscribe = client.on("stateUpdated", onState);
+    onState(client.getState());
+    return () => {
+      unsubscribe();
+      notify = undefined;
+    };
+  };
 
   const getLoadingPromise = () => {
-    if (!loadingPromiseRef.current) {
-      loadingPromiseRef.current = createLoadingPromise(client);
-    }
+    loading ??= createLoadingPromise(client);
 
     if (client.getState() === "idle") {
       void Promise.resolve().then(() => {
@@ -375,49 +388,38 @@ export function ReflagClientProvider({
         return client.initialize().catch((e) => {
           client.logger.error("failed to initialize client", e);
           failedInitializations.add(client);
-          setLoading(false);
+          finish();
+          notify?.();
         });
       });
     }
 
-    return loadingPromiseRef.current.promise;
+    return loading.promise;
   };
 
-  const setLoading = (loading: boolean) => {
-    if (!loading) {
-      loadingPromiseRef.current?.resolve();
-      loadingPromiseRef.current = null;
-    }
-
-    setIsLoading(loading);
+  return {
+    subscribe,
+    getLoadingPromise,
+    finish,
+    isLoading: (initialLoading: boolean) =>
+      (hasInitialized || initialLoading) && isClientLoading(client),
   };
+}
 
-  useEffect(() => {
-    return () => {
-      loadingPromiseRef.current?.resolve();
-      loadingPromiseRef.current = null;
-    };
-  }, []);
-
-  useOnEvent(
-    "stateUpdated",
-    (state) => {
-      if (state === "initialized") {
-        failedInitializations.delete(client);
-        hasInitialized.current = true;
-        setLoading(false);
-        return;
-      }
-
-      if (state === "initializing") {
-        setLoading(hasInitialized.current || initialLoading);
-        return;
-      }
-
-      setLoading(false);
-    },
-    client,
+export function ReflagClientProvider({
+  client,
+  loadingComponent,
+  initialLoading = true,
+  suspense = false,
+  children,
+}: ReflagClientProviderProps) {
+  const store = useMemo(() => createLoadingStore(client), [client]);
+  const getSnapshot = useCallback(
+    () => store.isLoading(initialLoading),
+    [store, initialLoading],
   );
+  const isLoading = useExternalStore(store.subscribe, getSnapshot, getSnapshot);
+  useEffect(() => store.finish, [store]);
 
   return (
     <ProviderContext.Provider
@@ -425,7 +427,7 @@ export function ReflagClientProvider({
         isLoading,
         client,
         suspense,
-        getLoadingPromise,
+        getLoadingPromise: store.getLoadingPromise,
       }}
     >
       {isLoading && typeof loadingComponent !== "undefined"
@@ -666,9 +668,9 @@ export function useFlagSuspense(
 
 // React 17 (including React Native) has no useSyncExternalStore. Subscribe
 // after commit and check again to catch updates since render.
-function useLegacyFlagStore(
+function useLegacyExternalStore<Snapshot>(
   subscribe: (notify: () => void) => () => void,
-  getSnapshot: () => unknown,
+  getSnapshot: () => Snapshot,
 ) {
   const snapshot = getSnapshot();
   const [, update] = useState(0);
@@ -680,9 +682,10 @@ function useLegacyFlagStore(
     check();
     return unsubscribe;
   }, [getSnapshot, snapshot, subscribe]);
+  return snapshot;
 }
 
-const useFlagStore = React.useSyncExternalStore ?? useLegacyFlagStore;
+const useExternalStore = React.useSyncExternalStore ?? useLegacyExternalStore;
 
 function createFlagStore(client: ReflagClient, key: FlagKey) {
   if (client.getFlagValueToken) {
@@ -725,7 +728,7 @@ function useFlagValue(
   );
   // React can recheck the snapshot between render and subscription without
   // recording a check. Only a render reads the current value and selection.
-  useFlagStore(subscribe, getSnapshot, getSnapshot);
+  useExternalStore(subscribe, getSnapshot, getSnapshot);
   const resolvedValue = useRef<
     | {
         client: ReflagClient;

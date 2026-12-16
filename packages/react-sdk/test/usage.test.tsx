@@ -704,6 +704,64 @@ describe("provider and independent hooks", () => {
     expect(result.current.client.getContext().user?.role).toBe("admin");
   });
 
+  test("keeps loading and Suspense in sync with flags during a context transition", async () => {
+    const client = create();
+    await client.initialize();
+    const pending = gate();
+    server.use(
+      http.get(/\/flags\/evaluated$/, async () => {
+        await pending.promise;
+        return HttpResponse.json(response);
+      }),
+    );
+    const commits: [boolean, boolean][] = [];
+    const suspenseCommits: boolean[] = [];
+    function Flag() {
+      const enabled = useFlag("release");
+      const loading = useIsLoading();
+      useLayoutEffect(() => {
+        commits.push([enabled, loading]);
+      });
+      return null;
+    }
+    function SuspenseFlag() {
+      const enabled = useFlagSuspense("release");
+      useLayoutEffect(() => {
+        suspenseCommits.push(enabled);
+      });
+      return <span>{String(enabled)}</span>;
+    }
+    const view = render(
+      <ReflagClientProvider client={client} initialLoading={false}>
+        <Flag />
+        <Suspense fallback="Loading">
+          <SuspenseFlag />
+        </Suspense>
+      </ReflagClientProvider>,
+    );
+    expect(commits).toEqual([[true, false]]);
+    let updating!: Promise<void>;
+    act(() => {
+      React.startTransition(() => {
+        updating = client.setContext({ user: { id: "bob" } });
+      });
+    });
+    try {
+      expect(commits).toContainEqual([false, true]);
+      expect(commits).not.toContainEqual([false, false]);
+      expect(suspenseCommits).not.toContain(false);
+      expect(view.getByText("Loading")).toBeTruthy();
+    } finally {
+      await act(async () => {
+        pending.resolve();
+        await updating;
+      });
+    }
+    expect(commits.at(-1)).toEqual([true, false]);
+    expect(suspenseCommits.at(-1)).toBe(true);
+    expect(view.container.textContent).toBe("true");
+  });
+
   test("reflects context loading without temporarily exposing the previous user's value", async () => {
     const pending = gate();
     server.use(
