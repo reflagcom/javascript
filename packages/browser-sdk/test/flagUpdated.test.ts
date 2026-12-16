@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   type BootstrappedState,
   type FlagUpdatedEvent,
+  type InitOptions,
   ReflagClient,
   type StorageAdapter,
 } from "../src";
@@ -13,8 +14,15 @@ import * as sse from "../src/sse";
 import { deferred } from "./deferred";
 import { flagsResult, selectedFlag } from "./mocks/handlers";
 
+const overridesKey = "__reflag_overrides_v2";
 const clients: ReflagClient[] = [];
-function create(flags?: BootstrappedState["flags"], storage?: StorageAdapter) {
+function create(
+  flags?: BootstrappedState["flags"],
+  options?: Pick<
+    InitOptions,
+    "storage" | "enableLiveFlagUpdates" | "enableTracking"
+  >,
+) {
   const client = new ReflagClient({
     publishableKey: "test-key-flag-updated",
     user: { id: "alice" },
@@ -24,12 +32,20 @@ function create(flags?: BootstrappedState["flags"], storage?: StorageAdapter) {
       context: { user: { id: "alice" } },
       flagStateVersion: 1,
     },
-    storage,
+    ...options,
     toolbar: false,
     feedback: { enableAutoFeedback: false },
   });
   clients.push(client);
   return client;
+}
+
+function watchUpdates(client: ReflagClient) {
+  const updated = vi.fn<(event: FlagUpdatedEvent) => void>();
+  const raw = vi.fn();
+  client.on("flagUpdated", updated);
+  client.on("flagsUpdated", raw);
+  return { updated, raw };
 }
 
 beforeEach(() => localStorage.clear());
@@ -43,12 +59,9 @@ describe("flagUpdated", () => {
     "publishes initial flags once without checks (bootstrap: %s)",
     async (bootstrap) => {
       const client = create(bootstrap ? flagsResult : undefined);
-      const updated = vi.fn();
-      const raw = vi.fn();
+      const { updated, raw } = watchUpdates(client);
       const fetch = vi.spyOn(FlagsClient.prototype, "fetchFlags");
       const check = vi.spyOn(FlagsClient.prototype, "sendCheckEvent");
-      client.on("flagUpdated", updated);
-      client.on("flagsUpdated", raw);
       expect(updated).not.toHaveBeenCalled();
       await client.initialize();
       const late = vi.fn();
@@ -109,20 +122,10 @@ describe("flagUpdated", () => {
       .mockReturnValue({ close: () => undefined } as ReturnType<
         typeof sse.openAblySSEChannel
       >);
-    const client = new ReflagClient({
-      publishableKey: "live-context",
-      bootstrappedState: {
-        protocolVersion: 2,
-        context: { user: { id: "alice" } },
-        flags: { flagA: selectedFlag(true) },
-        flagStateVersion: 1,
-      },
-      enableLiveFlagUpdates: true,
-      enableTracking: false,
-      feedback: { enableAutoFeedback: false },
-      toolbar: false,
-    });
-    clients.push(client);
+    const client = create(
+      { flagA: selectedFlag(true) },
+      { enableLiveFlagUpdates: true, enableTracking: false },
+    );
     const fetch = deferred<FlagsFetchResult>();
     vi.spyOn(FlagsClient.prototype, "fetchFlags").mockReturnValueOnce(
       fetch.promise,
@@ -152,10 +155,7 @@ describe("flagUpdated", () => {
     const client = create();
     await client.setContext({ user: { id: "bob" } });
     expect(client.getFlagResults()).toEqual(flagsResult);
-    const updated = vi.fn();
-    const raw = vi.fn();
-    client.on("flagUpdated", updated);
-    client.on("flagsUpdated", raw);
+    const { updated, raw } = watchUpdates(client);
     await client.initialize();
     expect(updated.mock.calls).toEqual([
       [{ key: "flagA", flag: flagsResult.flagA }],
@@ -182,17 +182,14 @@ describe("flagUpdated", () => {
 
   test("applies cached overrides before the initial bootstrap batch", async () => {
     localStorage.setItem(
-      "__reflag_overrides_v2",
+      overridesKey,
       JSON.stringify({ flagA: false, extra: null }),
     );
     const client = create(flagsResult);
-    const updated = vi.fn();
-    const raw = vi.fn();
-    client.on("flagUpdated", updated);
-    client.on("flagsUpdated", raw);
+    const { updated, raw } = watchUpdates(client);
     await client.initialize();
     expect(
-      updated.mock.calls.map(([{ key, flag }]) => [key, flag.value]),
+      updated.mock.calls.map(([{ key, flag }]) => [key, flag?.value]),
     ).toEqual([
       ["flagA", false],
       ["flagB", flagsResult.flagB.value],
@@ -203,9 +200,8 @@ describe("flagUpdated", () => {
   });
 
   test("merges overrides from an initializing listener without replaying them", async () => {
-    const storageKey = "__reflag_overrides_v2";
     localStorage.setItem(
-      storageKey,
+      overridesKey,
       JSON.stringify({ flagB: "cached", extra: true }),
     );
     const client = create(flagsResult);
@@ -222,7 +218,7 @@ describe("flagUpdated", () => {
       ["flagA", false],
       ["flagB", "cached"],
     ]);
-    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({
+    expect(JSON.parse(localStorage.getItem(overridesKey)!)).toEqual({
       flagA: false,
       flagB: "cached",
     });
@@ -232,9 +228,10 @@ describe("flagUpdated", () => {
     const cache = deferred<string | null>();
     const setItem = vi.fn<StorageAdapter["setItem"]>(async () => undefined);
     const client = create(flagsResult, {
-      getItem: async (key) =>
-        key === "__reflag_overrides_v2" ? cache.promise : null,
-      setItem,
+      storage: {
+        getItem: async (key) => (key === overridesKey ? cache.promise : null),
+        setItem,
+      },
     });
     const values: FlagUpdatedEvent[] = [];
     client.on("flagUpdated", (event) => values.push(event));
@@ -249,7 +246,7 @@ describe("flagUpdated", () => {
     await initializing;
     expect(setItem).toHaveBeenCalledOnce();
     const [storageKey, stored] = setItem.mock.calls[0];
-    expect(storageKey).toBe("__reflag_overrides_v2");
+    expect(storageKey).toBe(overridesKey);
     expect(JSON.parse(stored)).toEqual({ flagA: false, flagB: "cached" });
     expect(values.map(({ key, flag }) => [key, flag?.value])).toEqual([
       ["flagA", false],
@@ -260,8 +257,7 @@ describe("flagUpdated", () => {
   });
 
   test("retries denied browser storage before replacing saved overrides", async () => {
-    const key = "__reflag_overrides_v2";
-    localStorage.setItem(key, JSON.stringify({ flagB: "cached" }));
+    localStorage.setItem(overridesKey, JSON.stringify({ flagB: "cached" }));
     const client = create(flagsResult);
     const read = vi
       .spyOn(Storage.prototype, "getItem")
@@ -269,11 +265,11 @@ describe("flagUpdated", () => {
         throw Object.assign(new Error("denied"), { name: "SecurityError" });
       });
     await client.initialize();
-    expect(read).toHaveBeenCalledWith(key);
+    expect(read).toHaveBeenCalledWith(overridesKey);
     read.mockRestore();
     client.setFlagOverride("flagA", false);
     await vi.waitFor(() =>
-      expect(JSON.parse(localStorage.getItem(key)!)).toEqual({
+      expect(JSON.parse(localStorage.getItem(overridesKey)!)).toEqual({
         flagA: false,
         flagB: "cached",
       }),
@@ -285,11 +281,13 @@ describe("flagUpdated", () => {
     let unavailable = true;
     const setItem = vi.fn<StorageAdapter["setItem"]>(async () => undefined);
     const client = create(flagsResult, {
-      getItem: async () => {
-        if (unavailable) throw new Error("temporarily unavailable");
-        return stored;
+      storage: {
+        getItem: async () => {
+          if (unavailable) throw new Error("temporarily unavailable");
+          return stored;
+        },
+        setItem,
       },
-      setItem,
     });
     client.on("stateUpdated", (state) => {
       if (state !== "initializing") return;
@@ -322,13 +320,15 @@ describe("flagUpdated", () => {
       const firstWrite = deferred<void>();
       const writes: unknown[] = [];
       const client = create(flagsResult, {
-        getItem: async () => JSON.stringify({ flagB: "cached" }),
-        setItem: async (_key, value) => {
-          writes.push(JSON.parse(value));
-          if (writes.length === 1) {
-            await firstWrite.promise;
-            if (failFirst) throw new Error("write failed");
-          }
+        storage: {
+          getItem: async () => JSON.stringify({ flagB: "cached" }),
+          setItem: async (_key, value) => {
+            writes.push(JSON.parse(value));
+            if (writes.length === 1) {
+              await firstWrite.promise;
+              if (failFirst) throw new Error("write failed");
+            }
+          },
         },
       });
       client.on("stateUpdated", (state) => {
@@ -353,11 +353,8 @@ describe("flagUpdated", () => {
 
   test("keeps metadata updates on flagsUpdated and its alias, not flagUpdated", () => {
     const client = create(flagsResult);
-    const updated = vi.fn();
-    const raw = vi.fn();
+    const { updated, raw } = watchUpdates(client);
     const alias = vi.fn();
-    client.on("flagUpdated", updated);
-    client.on("flagsUpdated", raw);
     client.on("featuresUpdated", alias);
     client.updateFlags({
       flagA: {
@@ -399,10 +396,7 @@ describe("flagUpdated", () => {
   test("compares JSON properties named constructor as ordinary data", () => {
     const settings = selectedFlag({ constructor: { enabled: true }, limit: 1 });
     const client = create({ settings });
-    const updated = vi.fn();
-    const raw = vi.fn();
-    client.on("flagUpdated", updated);
-    client.on("flagsUpdated", raw);
+    const { updated, raw } = watchUpdates(client);
     client.updateFlags({
       settings: selectedFlag({ limit: 1, constructor: { enabled: true } }),
     });
@@ -451,10 +445,7 @@ describe("flagUpdated", () => {
 
   test("silent updates establish a new baseline without notifying", () => {
     const client = create(flagsResult);
-    const updated = vi.fn();
-    const raw = vi.fn();
-    client.on("flagUpdated", updated);
-    client.on("flagsUpdated", raw);
+    const { updated, raw } = watchUpdates(client);
     client.updateFlags({ flagA: selectedFlag(false) }, false);
     expect(raw).not.toHaveBeenCalled();
     client.updateFlags({ flagA: selectedFlag(false, "other") });
@@ -541,43 +532,32 @@ describe("flagUpdated", () => {
     ]);
   });
 
-  test("reports async listener failures without blocking bootstrap", async () => {
-    const client = create({ flagA: selectedFlag(true) });
-    const log = vi
-      .spyOn(client.logger, "error")
-      .mockImplementation(() => undefined);
-    const failure = new Error("async listener failed");
-    client.on("flagUpdated", async () => {
-      throw failure;
-    });
-    const updated = vi.fn();
-    client.on("flagUpdated", updated);
-    await client.initialize();
-    expect(client.getState()).toBe("initialized");
-    expect(updated).toHaveBeenCalledOnce();
-    expect(log).toHaveBeenCalledWith(
-      expect.stringContaining("flagUpdated"),
-      failure,
-    );
-  });
-
-  test("reports listener rejections from another realm", async () => {
-    const client = create({ flagA: selectedFlag(true) });
-    const log = vi
-      .spyOn(client.logger, "error")
-      .mockImplementation(() => undefined);
-    const failure = new Error("listener failed in another realm");
-    const OtherPromise: PromiseConstructor = runInNewContext("Promise");
-    expect(OtherPromise).not.toBe(Promise);
-    client.on("flagUpdated", () => OtherPromise.reject(failure));
-    await client.initialize();
-    await vi.waitFor(() =>
-      expect(log).toHaveBeenCalledWith(
-        expect.stringContaining("flagUpdated"),
-        failure,
-      ),
-    );
-  });
+  test.each([false, true])(
+    "reports rejected listeners without blocking bootstrap (cross-realm: %s)",
+    async (crossRealm) => {
+      const client = create({ flagA: selectedFlag(true) });
+      const log = vi
+        .spyOn(client.logger, "error")
+        .mockImplementation(() => undefined);
+      const failure = new Error("async listener failed");
+      const ListenerPromise: PromiseConstructor = crossRealm
+        ? runInNewContext("Promise")
+        : Promise;
+      if (crossRealm) expect(ListenerPromise).not.toBe(Promise);
+      client.on("flagUpdated", () => ListenerPromise.reject(failure));
+      const updated = vi.fn();
+      client.on("flagUpdated", updated);
+      await client.initialize();
+      expect(client.getState()).toBe("initialized");
+      expect(updated).toHaveBeenCalledOnce();
+      await vi.waitFor(() =>
+        expect(log).toHaveBeenCalledWith(
+          expect.stringContaining("flagUpdated"),
+          failure,
+        ),
+      );
+    },
+  );
 
   test("listener errors do not interrupt initialization, later keys or queued batches", async () => {
     const client = create();

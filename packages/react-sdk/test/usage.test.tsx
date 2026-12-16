@@ -117,6 +117,19 @@ const server = setupServer(
   http.get(/\/flags\/evaluated$/, () => HttpResponse.json(response)),
   http.post(/\/bulk$/, () => HttpResponse.json({ success: true })),
 );
+function delayFlagsResponse(body: object = response, status = 200) {
+  const started = gate();
+  const pending = gate();
+  server.use(
+    http.get(/\/flags\/evaluated$/, async () => {
+      started.resolve();
+      await pending.promise;
+      return HttpResponse.json(body, { status });
+    }),
+  );
+  return { started: started.promise, resolve: pending.resolve };
+}
+
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 beforeEach(() => {
   localStorage.clear();
@@ -135,13 +148,7 @@ afterAll(() => server.close());
 
 describe("direct-value hooks", () => {
   test("returns Boolean false while initializing, then direct values without wrappers", async () => {
-    const pending = gate();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json(response);
-      }),
-    );
+    const pending = delayFlagsResponse();
     const { result } = renderHook(
       () => ({
         enabled: useFlag("release"),
@@ -553,13 +560,7 @@ describe("direct-value hooks", () => {
   });
 
   test("useFlagSuspense waits for initialization, then a missing flag returns its default", async () => {
-    const pending = gate();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json(response);
-      }),
-    );
+    const pending = delayFlagsResponse();
     function Flag() {
       return <span>{useFlagSuspense("missing", "fallback")}</span>;
     }
@@ -710,13 +711,7 @@ describe("provider and independent hooks", () => {
     async (mountMidFetch) => {
       const client = create();
       await client.initialize();
-      const pending = gate();
-      server.use(
-        http.get(/\/flags\/evaluated$/, async () => {
-          await pending.promise;
-          return HttpResponse.json(response);
-        }),
-      );
+      const pending = delayFlagsResponse();
       const commits: [boolean, boolean][] = [];
       const suspenseCommits: boolean[] = [];
       function Flag() {
@@ -772,18 +767,10 @@ describe("provider and independent hooks", () => {
   test("a new bootstrap for the pending context releases loading before the fetch completes", async () => {
     const client = create();
     await client.initialize();
-    const pending = gate();
-    const started = gate();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        started.resolve();
-        await pending.promise;
-        return HttpResponse.json(response);
-      }),
-    );
+    const pending = delayFlagsResponse();
     const context = { user: { id: "bob" } };
     const updating = client.setContext(context);
-    await started.promise;
+    await pending.started;
     const { result } = renderHook(
       () => ({
         loading: useIsLoading(),
@@ -923,29 +910,24 @@ describe("provider and independent hooks", () => {
 });
 
 describe("opt-in hooks", () => {
+  function optInMetadata(userOptedIn: boolean) {
+    return {
+      optInEnabled: true,
+      optIn: {
+        name: "Try",
+        description: null,
+        userOptedIn,
+        companyOptedIn: false,
+        isOptedIn: userOptedIn,
+      },
+    };
+  }
+
   test("reports initial metadata loading for regular providers and retains the v2 value", async () => {
-    const pending = gate();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json({
-          ...response,
-          flags: {
-            release: {
-              ...selected(true),
-              optInEnabled: true,
-              optIn: {
-                name: "Try",
-                description: null,
-                userOptedIn: true,
-                companyOptedIn: false,
-                isOptedIn: true,
-              },
-            },
-          },
-        });
-      }),
-    );
+    const pending = delayFlagsResponse({
+      ...response,
+      flags: { release: { ...selected(true), ...optInMetadata(true) } },
+    });
     const { result } = renderHook(() => useOptInFlags(), {
       wrapper: provider(),
     });
@@ -962,20 +944,8 @@ describe("opt-in hooks", () => {
   test.each([false, true])(
     "commits matching direct and opt-in values (unbatched: %s)",
     async (unbatched) => {
-      const initial = state();
-      const release = {
-        ...selected(false),
-        optInEnabled: true,
-        optIn: {
-          name: "Try",
-          description: null,
-          userOptedIn: false,
-          companyOptedIn: false,
-          isOptedIn: false,
-        },
-      };
-      initial.flags.release = release;
-      const client = create(initial);
+      const release = { ...selected(false), ...optInMetadata(false) };
+      const client = create({ ...state(), flags: { release } });
       await client.initialize();
       const commits: [boolean, boolean, boolean][] = [];
       renderHook(
@@ -1002,17 +972,8 @@ describe("opt-in hooks", () => {
   );
 
   test("updates opt-in membership while an override keeps the value unchanged", async () => {
-    const optIn = {
-      name: "Try",
-      description: null,
-      userOptedIn: false,
-      companyOptedIn: false,
-      isOptedIn: false,
-    };
-    const initial = state();
-    initial.flags.release.optInEnabled = true;
-    initial.flags.release.optIn = optIn;
-    const client = create(initial);
+    const release = { ...selected(true), ...optInMetadata(false) };
+    const client = create({ ...state(), flags: { release } });
     client.setFlagOverride("release", false);
     await client.initialize();
     server.use(
@@ -1023,13 +984,7 @@ describe("opt-in hooks", () => {
         HttpResponse.json({
           ...response,
           flagStateVersion: 2,
-          flags: {
-            release: {
-              ...selected(true),
-              optInEnabled: true,
-              optIn: { ...optIn, userOptedIn: true, isOptedIn: true },
-            },
-          },
+          flags: { release: { ...selected(true), ...optInMetadata(true) } },
         }),
       ),
     );
@@ -1060,30 +1015,14 @@ describe("opt-in hooks", () => {
   });
 
   test("keeps metadata loading while a raw update triggers an opt-in refresh", async () => {
-    const pending = gate();
-    const release = {
-      ...selected(true),
-      optInEnabled: true,
-      optIn: {
-        name: "Try",
-        description: null,
-        userOptedIn: true,
-        companyOptedIn: false,
-        isOptedIn: true,
-      },
-    };
+    const release = { ...selected(true), ...optInMetadata(true) };
     const client = create({ ...state(), flags: { release } });
     await client.initialize();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json({
-          ...response,
-          flagStateVersion: 2,
-          flags: { release },
-        });
-      }),
-    );
+    const pending = delayFlagsResponse({
+      ...response,
+      flagStateVersion: 2,
+      flags: { release },
+    });
     const { result } = renderHook(() => useOptInFlags(), {
       wrapper: clientProvider(client),
     });
@@ -1099,15 +1038,9 @@ describe("opt-in hooks", () => {
   });
 
   test("stopping during a context fetch does not restart opt-in loading", async () => {
-    const pending = gate();
     const client = create({ ...state(), flags: {} });
     await client.initialize();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json(response);
-      }),
-    );
+    const pending = delayFlagsResponse();
     const { result } = renderHook(() => useOptInFlags(), {
       wrapper: clientProvider(client),
     });
@@ -1129,13 +1062,7 @@ describe("opt-in hooks", () => {
   });
 
   test("preserves opt-in Suspense and releases it after metadata failure", async () => {
-    const pending = gate();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json({}, { status: 503 });
-      }),
-    );
+    const pending = delayFlagsResponse({}, 503);
     function Flags() {
       const { flags } = useOptInFlags();
       return <span>{flags.length} flags</span>;
@@ -1160,13 +1087,7 @@ describe("opt-in hooks", () => {
   });
 
   test("allows a single opt-in hook to opt out of provider Suspense", async () => {
-    const pending = gate();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json({ ...response, flags: {} });
-      }),
-    );
+    const pending = delayFlagsResponse({ ...response, flags: {} });
     const { result } = renderHook(() => useOptInFlags({ suspense: false }), {
       wrapper: provider({ suspense: true }),
     });

@@ -24,7 +24,6 @@ import {
 } from "./flag/flags";
 import { isValidFlagStateVersion } from "./flag/flagStateVersion";
 import {
-  copyJSON,
   FlagDefaultValue,
   FlagValue,
   FlagValueFromDefault,
@@ -571,17 +570,7 @@ export class ReflagClient {
         timeoutMs: opts.timeoutMs,
         offline: this.config.offline,
         storage: opts.storage,
-        onFlagUpdated: ({ key, flag }) => {
-          if (this.hooks.hasListeners("flagUpdated")) {
-            this.hooks.trigger(
-              "flagUpdated",
-              // All listeners share the envelope. Keep the routing key stable.
-              Object.freeze({ key, flag: flag && copyJSON(flag) }),
-              (error) =>
-                this.logger.error("error in flagUpdated listener", error),
-            );
-          }
-        },
+        hooks: this.hooks,
         enqueueBulkEvent: bulkQueue
           ? (event) => bulkQueue.enqueue(event)
           : undefined,
@@ -596,18 +585,6 @@ export class ReflagClient {
         typeof opts.toolbar === "object" ? opts.toolbar.position : undefined;
       this.showToolbarToggle(position);
     }
-
-    // Register hooks
-    this.flagsClient.onUpdated((flags) => {
-      if (this.hooks.hasListeners("flagsUpdated")) {
-        this.hooks.trigger("flagsUpdated", copyJSON(flags), (error) =>
-          this.logger.error("error in flagsUpdated listener", error),
-        );
-      }
-    });
-    this.flagsClient.onOptInFlagsLoadingUpdated((isLoading) => {
-      this.hooks.trigger("optInFlagsLoadingUpdated", isLoading);
-    });
   }
 
   /**

@@ -1,5 +1,5 @@
-import { CompanyContext, UserContext } from "./context";
-import { CheckEvent, FlagUpdatedEvent, RawFlags } from "./flag/flags";
+import type { CompanyContext, UserContext } from "./context";
+import type { CheckEvent, FlagUpdatedEvent, RawFlags } from "./flag/flags";
 
 /**
  * State of the client.

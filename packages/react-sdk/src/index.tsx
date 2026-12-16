@@ -147,72 +147,57 @@ const reflagClientBootstrappedStates = new WeakMap<
   BrowserBootstrappedState
 >();
 
-type ComparedContextPairs = WeakMap<object, WeakSet<object>>;
-
-function markContextPairCompared(
-  a: object,
-  b: object,
-  compared: ComparedContextPairs,
-): boolean {
-  const matches = compared.get(a);
-  if (matches?.has(b)) return true;
-  if (matches) matches.add(b);
-  else compared.set(a, new WeakSet([b]));
-  return false;
-}
-
 // Flags and context can contain any JSON keys, including `constructor`.
 function jsonValueEqual(
   a: unknown,
   b: unknown,
-  compared?: ComparedContextPairs,
+  compared?: WeakMap<object, WeakSet<object>>,
 ): boolean {
   if (a === b) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+
+  // Provider context can contain cycles before the client validates it.
   compared ??= new WeakMap();
+  const matches = compared.get(a);
+  if (matches?.has(b)) return true;
+  if (matches) matches.add(b);
+  else compared.set(a, new WeakSet([b]));
+
   if (Array.isArray(a) || Array.isArray(b)) {
     return (
       Array.isArray(a) &&
       Array.isArray(b) &&
       a.length === b.length &&
-      (markContextPairCompared(a, b, compared) ||
-        a.every((value, index) => jsonValueEqual(value, b[index], compared)))
+      a.every((value, index) => jsonValueEqual(value, b[index], compared))
     );
   }
-  return contextPartEqual(
-    a as Record<string, unknown>,
-    b as Record<string, unknown>,
-    compared,
-  );
-}
-
-function contextPartEqual(
-  a: Record<string, unknown> | undefined,
-  b: Record<string, unknown> | undefined,
-  compared: ComparedContextPairs,
-): boolean {
-  if (a === b) return true;
-  if (!a || !b) return !a && !b;
-  if (markContextPairCompared(a, b, compared)) return true;
-
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
-  if (aKeys.length !== bKeys.length) return false;
-
-  return aKeys.every(
-    (key) =>
-      Object.prototype.hasOwnProperty.call(b, key) &&
-      jsonValueEqual(a[key], b[key], compared),
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(right, key) &&
+        jsonValueEqual(left[key], right[key], compared),
+    )
   );
 }
 
 function contextEqual(a: ReflagContext, b: ReflagContext) {
-  const compared: ComparedContextPairs = new WeakMap();
   return (
-    contextPartEqual(a.user, b.user, compared) &&
-    contextPartEqual(a.company, b.company, compared) &&
-    contextPartEqual(a.other, b.other, compared)
+    jsonValueEqual(a.user, b.user) &&
+    jsonValueEqual(a.company, b.company) &&
+    jsonValueEqual(a.other, b.other)
   );
+}
+
+function initializeIfIdle(client: ReflagClient, onFailure?: () => void) {
+  if (client.getState() !== "idle") return;
+  void client.initialize().catch((error) => {
+    client.logger.error("failed to initialize client", error);
+    onFailure?.();
+  });
 }
 
 /**
@@ -230,8 +215,9 @@ function useReflagClient(initOptions: InitOptions & { debug?: boolean }) {
     ...clientOptions
   } = initOptions;
   const isServer = typeof window === "undefined";
-  if (isServer || !reflagClients.has(publishableKey)) {
-    const client = new ReflagClient({
+  let client = isServer ? undefined : reflagClients.get(publishableKey);
+  if (!client) {
+    client = new ReflagClient({
       ...clientOptions,
       publishableKey,
       enableLiveFlagUpdates: enableLiveFlagUpdates ?? true,
@@ -247,9 +233,9 @@ function useReflagClient(initOptions: InitOptions & { debug?: boolean }) {
     if (!isServer) {
       reflagClients.set(publishableKey, client);
     }
-    return client;
   }
-  return reflagClients.get(publishableKey)!;
+  useEffect(() => initializeIfIdle(client), [client]);
+  return client;
 }
 
 type LoadingPromiseState = {
@@ -319,12 +305,7 @@ function getOptInFlagsLoadingPromise(client: ReflagClient) {
   });
 
   if (client.getState() === "idle") {
-    void Promise.resolve().then(() => {
-      if (client.getState() !== "idle") return;
-      return client.initialize().catch((error) => {
-        client.logger.error("failed to initialize client", error);
-      });
-    });
+    void Promise.resolve().then(() => initializeIfIdle(client));
   }
 
   return promise;
@@ -383,15 +364,13 @@ function createLoadingStore(client: ReflagClient) {
     loading ??= createLoadingPromise(client);
 
     if (client.getState() === "idle") {
-      void Promise.resolve().then(() => {
-        if (client.getState() !== "idle") return;
-        return client.initialize().catch((e) => {
-          client.logger.error("failed to initialize client", e);
+      void Promise.resolve().then(() =>
+        initializeIfIdle(client, () => {
           failedInitializations.add(client);
           finish();
           notify?.();
-        });
-      });
+        }),
+      );
     }
 
     return loading.promise;
@@ -499,14 +478,6 @@ export function ReflagProvider({
     logger,
   });
 
-  // Initialize the client if it is not already initialized
-  useEffect(() => {
-    if (client.getState() !== "idle") return;
-    void client.initialize().catch((e) => {
-      client.logger.error("failed to initialize client", e);
-    });
-  }, [client]);
-
   // Update the context if provider props semantically change. Keep this
   // independent from the client's current context so imperative updates via
   // useUpdateUser/useUpdateCompany are not reset by unrelated provider re-renders.
@@ -563,14 +534,6 @@ export function ReflagBootstrappedProvider({
     debug,
     logger,
   });
-
-  // Initialize the client if it is not already initialized
-  useEffect(() => {
-    if (client.getState() !== "idle") return;
-    void client.initialize().catch((e) => {
-      client.logger.error("failed to initialize client", e);
-    });
-  }, [client]);
 
   // Update the bootstrapped state if it changes on the client side
   useEffect(() => {
