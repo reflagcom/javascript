@@ -150,8 +150,10 @@ export const generateTypesAction = async () => {
     handleError(error, "Flags Types");
   }
 
-  const production = app.environments.find((e) => e.isProduction);
-  if (!production) {
+  const productionIds = app.environments
+    .filter((e) => e.isProduction)
+    .map((e) => e.id);
+  if (!productionIds.length) {
     handleError(new MissingEnvIdError(), "Flags Types");
   }
 
@@ -160,7 +162,7 @@ export const generateTypesAction = async () => {
       `Loading flags of app ${chalk.cyan(app.name)}${baseUrlSuffix(baseUrl)}...`,
     ).start();
 
-    flags = await listFlagValues(appId, production.id);
+    flags = await listFlagValues(appId, productionIds);
 
     spinner.succeed(
       `Loaded flags of app ${chalk.cyan(app.name)}${baseUrlSuffix(baseUrl)}.`,

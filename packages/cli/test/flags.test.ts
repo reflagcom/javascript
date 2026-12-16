@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFlag, listFlags, listFlagValues } from "../services/flags.js";
 import { authRequest } from "../utils/auth.js";
+import { genTypes } from "../utils/gen.js";
 
 vi.mock("../utils/auth.js", () => ({ authRequest: vi.fn() }));
 const request = vi.mocked(authRequest);
@@ -29,20 +30,13 @@ function list(data: unknown[] = [enabled, settings]) {
 }
 function version(
   variants: Record<string, unknown>,
-  overrides: Record<string, unknown> = {},
+  environmentId = "production",
+  currentVersion = true,
 ) {
-  return {
-    flagId: "settings-id",
-    flagType: "multivariate",
-    versions: [
-      {
-        environment: { id: "production" },
-        currentVersion: true,
-        variants,
-        ...overrides,
-      },
-    ],
-  };
+  return { environment: { id: environmentId }, currentVersion, variants };
+}
+function targeting(...versions: ReturnType<typeof version>[]) {
+  return { flagId: settings.id, flagType: settings.flagType, versions };
 }
 
 beforeEach(() => request.mockReset());
@@ -70,8 +64,8 @@ describe("v2 flag services", () => {
     };
     request
       .mockResolvedValueOnce(list())
-      .mockResolvedValueOnce(version(values));
-    const result = await listFlagValues("app", "production");
+      .mockResolvedValueOnce(targeting(version(values)));
+    const result = await listFlagValues("app", ["production"]);
     expect(result).toEqual([
       { key: "enabled", flagType: "boolean" },
       {
@@ -83,40 +77,51 @@ describe("v2 flag services", () => {
     expect(request).toHaveBeenNthCalledWith(
       2,
       "/apps/app/flags/settings-id/targeting",
-      { params: { envId: "production" } },
     );
     expect(request).toHaveBeenCalledTimes(2);
   });
 
+  it("infers one declaration from both production values, even under the same variant key", async () => {
+    request
+      .mockResolvedValueOnce(list())
+      .mockResolvedValueOnce(
+        targeting(
+          version({ default: true }, "staging"),
+          version({ default: "auto" }, "production-eu"),
+          version({ default: 10 }),
+        ),
+      );
+    const result = await listFlagValues("app", ["production-eu", "production"]);
+    expect(result).toEqual([
+      { key: "enabled", flagType: "boolean" },
+      { key: "settings", flagType: "multivariate", values: [10, "auto"] },
+    ]);
+    expect(genTypes(result).match(/settings: .*;/g)).toEqual([
+      "settings: number | string;",
+    ]);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it("preserves a missing current version as unknown multivariate data, not Boolean", async () => {
-    request.mockResolvedValueOnce(list([settings])).mockResolvedValueOnce({
-      flagId: "settings-id",
-      flagType: "multivariate",
-      versions: [],
-    });
-    expect(await listFlagValues("app", "production")).toEqual([
+    request
+      .mockResolvedValueOnce(list([settings]))
+      .mockResolvedValueOnce(targeting());
+    expect(await listFlagValues("app", ["production"])).toEqual([
       { key: "settings", flagType: "multivariate", values: [] },
     ]);
   });
 
   it.each([
-    version({ current: 3 }, { environment: { id: "staging" } }),
-    version({ old: 3 }, { currentVersion: false }),
-    { ...version({ current: 3 }), flagId: "another-flag" },
-    {
-      ...version({ current: 3 }),
-      versions: [
-        ...version({ current: 3 }).versions,
-        ...version({ other: 4 }).versions,
-      ],
-    },
+    targeting(version({ old: 3 }, "production", false)),
+    { ...targeting(version({ current: 3 })), flagId: "another-flag" },
+    targeting(version({ current: 3 }), version({ other: 4 })),
   ])(
     "rejects unexpected flag/environment/version identities",
     async (response) => {
       request
         .mockResolvedValueOnce(list([settings]))
         .mockResolvedValueOnce(response);
-      await expect(listFlagValues("app", "production")).rejects.toThrow(
+      await expect(listFlagValues("app", ["production"])).rejects.toThrow(
         "Unexpected current-version response",
       );
     },
@@ -124,7 +129,7 @@ describe("v2 flag services", () => {
 
   it("rejects incomplete lists rather than silently generating a partial registry", async () => {
     request.mockResolvedValueOnce({ ...list(), totalCount: 3 });
-    await expect(listFlagValues("app", "production")).rejects.toThrow(
+    await expect(listFlagValues("app", ["production"])).rejects.toThrow(
       "incomplete flag list",
     );
     expect(request).toHaveBeenCalledTimes(1);
@@ -134,9 +139,9 @@ describe("v2 flag services", () => {
     request
       .mockResolvedValueOnce(list([settings]))
       .mockRejectedValueOnce(new Error("Service unavailable"));
-    await expect(listFlagValues("app", "production")).rejects.toThrow(
-      "Service unavailable",
-    );
+    await expect(
+      listFlagValues("app", ["production", "production-eu"]),
+    ).rejects.toThrow("Service unavailable");
   });
 
   it("rejects legacy remote-config variant wrappers", async () => {
@@ -151,7 +156,7 @@ describe("v2 flag services", () => {
         },
       ],
     });
-    await expect(listFlagValues("app", "production")).rejects.toThrow();
+    await expect(listFlagValues("app", ["production"])).rejects.toThrow();
   });
 
   it("creates Boolean flags through the v2 management endpoint", async () => {
