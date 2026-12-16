@@ -257,7 +257,10 @@ export class FlagsClient {
   private fetchedFlagsContextVersion = 0;
   private flagOverrides: FlagOverrides = {};
   private pendingOverrideKeys?: Set<string> = new Set();
+  private overrideReadFailed = false;
+  private readonly overrideWrites: string[] = [];
   private flags: RawFlags = {};
+  private optInFlagsRevision = 0;
   private readonly flagValueTokens = new Map<string, object>();
   private readonly onFlagUpdated?: (event: FlagUpdatedEvent) => void;
   private readonly updatedListeners = new Set<(flags: RawFlags) => void>();
@@ -351,13 +354,7 @@ export class FlagsClient {
       const published = new Set<object>();
       this.publishedDuringInitialization = published;
       onInitializing?.();
-      const cachedOverrides = await this.getOverridesCache();
-      // Local edits, including removals, win without overwriting unrelated keys.
-      const pending = this.pendingOverrideKeys;
-      this.pendingOverrideKeys = undefined;
-      if (pending) for (const key of pending) delete cachedOverrides[key];
-      this.flagOverrides = { ...cachedOverrides, ...this.flagOverrides };
-      if (pending?.size) void this.setOverridesCache(this.flagOverrides);
+      await this.loadOverrides();
 
       if (!this.bootstrapped) {
         const version = this.contextFetchVersion;
@@ -440,6 +437,10 @@ export class FlagsClient {
 
   getIsLoadingOptInFlags() {
     return this.optInFlagsLoading;
+  }
+
+  getOptInFlagsRevision() {
+    return this.optInFlagsRevision;
   }
 
   onOptInFlagsLoadingUpdated(callback: (isLoading: boolean) => void) {
@@ -656,6 +657,7 @@ export class FlagsClient {
     const previous = this.flags;
     this.flags = updatedFlags;
     this.lastUpdatedOptInMetadata = this.optInMetadata;
+    if (rawChanged) this.optInFlagsRevision++;
 
     // Presence matters even for unresolved flags with an undefined value.
     // Silent updates advance the snapshot without notifying listeners.
@@ -707,8 +709,13 @@ export class FlagsClient {
       });
     }
     // Do not replace the persisted map until its other entries are known.
-    if (this.pendingOverrideKeys) this.pendingOverrideKeys.add(key);
-    else void this.setOverridesCache(this.flagOverrides);
+    if (this.pendingOverrideKeys) {
+      this.pendingOverrideKeys.add(key);
+      if (this.overrideReadFailed)
+        void this.loadOverrides().then(() => this.updateFlags());
+    } else {
+      void this.persistOverrides();
+    }
 
     this.updateFlags();
   }
@@ -909,31 +916,53 @@ export class FlagsClient {
     }
   }
 
-  private async setOverridesCache(overrides: FlagOverrides) {
-    try {
-      await this.storage.setItem(
-        storageOverridesKey,
-        JSON.stringify(overrides),
-      );
-    } catch (error) {
-      this.logger.warn(
-        "storing flag overrides failed, overrides won't persist",
-        error,
-      );
+  private async persistOverrides() {
+    // Capture each edit now, but let only the first caller drain the queue.
+    if (this.overrideWrites.push(JSON.stringify(this.flagOverrides)) > 1)
+      return;
+    while (this.overrideWrites.length) {
+      try {
+        await this.storage.setItem(storageOverridesKey, this.overrideWrites[0]);
+      } catch (error) {
+        this.logger.warn(
+          "storing flag overrides failed, overrides won't persist",
+          error,
+        );
+      } finally {
+        this.overrideWrites.shift();
+      }
     }
   }
 
-  private async getOverridesCache(): Promise<FlagOverrides> {
+  private async loadOverrides() {
+    this.overrideReadFailed = false;
+    let stored: string | null;
     try {
-      const overridesStored = await this.storage.getItem(storageOverridesKey);
-      const overrides = JSON.parse(overridesStored || "{}");
-      if (!isObject(overrides) || !isFlagValue(overrides))
-        throw new Error("invalid overrides");
-      return overrides as FlagOverrides;
+      stored = await this.storage.getItem(storageOverridesKey);
     } catch (error) {
+      // Keep local edits in memory and retry on the next edit. Writing now
+      // would discard saved overrides we have not been able to read.
+      this.overrideReadFailed = true;
       this.logger.warn("getting flag overrides failed", error);
-      return {};
+      return;
     }
+
+    let cached: FlagOverrides = {};
+    try {
+      const parsed = JSON.parse(stored || "{}");
+      if (!isObject(parsed) || !isFlagValue(parsed))
+        throw new Error("invalid overrides");
+      cached = parsed as FlagOverrides;
+    } catch (error) {
+      this.logger.warn("invalid cached flag overrides", error);
+    }
+
+    // Local edits, including removals, win without overwriting unrelated keys.
+    const pending = this.pendingOverrideKeys;
+    this.pendingOverrideKeys = undefined;
+    if (pending) for (const key of pending) delete cached[key];
+    this.flagOverrides = { ...cached, ...this.flagOverrides };
+    if (pending?.size) void this.persistOverrides();
   }
 
   private async maybeFetchFlags(
@@ -1080,6 +1109,7 @@ export class FlagsClient {
     if (this.optInFlagsLoading === isLoading) return;
 
     this.optInFlagsLoading = isLoading;
+    this.optInFlagsRevision++;
     this.eventTarget.dispatchEvent({ type: "optInFlagsLoadingUpdated" });
   }
 

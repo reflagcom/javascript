@@ -177,6 +177,77 @@ describe("flagUpdated", () => {
     expect(values.at(-1)?.flag?.value).toBe(true);
   });
 
+  test("retains pending edits until saved overrides can be read", async () => {
+    const stored = JSON.stringify({ flagB: "cached", extra: true });
+    let unavailable = true;
+    const setItem = vi.fn<StorageAdapter["setItem"]>(async () => undefined);
+    const client = create(flagsResult, {
+      getItem: async () => {
+        if (unavailable) throw new Error("temporarily unavailable");
+        return stored;
+      },
+      setItem,
+    });
+    client.on("stateUpdated", (state) => {
+      if (state !== "initializing") return;
+      client.setFlagOverride("flagA", false);
+      client.setFlagOverride("extra", undefined);
+    });
+    await client.initialize();
+    expect(setItem).not.toHaveBeenCalled();
+    expect(client.getFlagResults().flagA.value).toBe(false);
+    unavailable = false;
+    const updated = vi.fn();
+    client.on("flagUpdated", updated);
+    client.setFlagOverride("another", null);
+    await vi.waitFor(() => expect(setItem).toHaveBeenCalledOnce());
+    expect(JSON.parse(setItem.mock.calls[0][1])).toEqual({
+      flagA: false,
+      flagB: "cached",
+      another: null,
+    });
+    expect(client.getFlagResults().flagB.value).toBe("cached");
+    expect(updated.mock.calls.map(([event]) => event.key)).toEqual([
+      "another",
+      "flagB",
+    ]);
+  });
+
+  test.each([true, false])(
+    "serializes override writes made by initial listeners (first fails: %s)",
+    async (failFirst) => {
+      const firstWrite = deferred<void>();
+      const writes: unknown[] = [];
+      const client = create(flagsResult, {
+        getItem: async () => JSON.stringify({ flagB: "cached" }),
+        setItem: async (_key, value) => {
+          writes.push(JSON.parse(value));
+          if (writes.length === 1) {
+            await firstWrite.promise;
+            if (failFirst) throw new Error("write failed");
+          }
+        },
+      });
+      client.on("stateUpdated", (state) => {
+        if (state === "initializing") client.setFlagOverride("flagA", false);
+      });
+      client.on("flagUpdated", ({ key, flag }) => {
+        if (key === "flagB" && flag?.value === "cached") {
+          client.setFlagOverride("flagB", undefined);
+          client.setFlagOverride("extra", true);
+        }
+      });
+      await client.initialize();
+      expect(writes).toEqual([{ flagA: false, flagB: "cached" }]);
+      firstWrite.resolve();
+      await vi.waitFor(() => expect(writes).toHaveLength(3));
+      expect(writes.slice(1)).toEqual([
+        { flagA: false },
+        { flagA: false, extra: true },
+      ]);
+    },
+  );
+
   test("keeps metadata updates on flagsUpdated and its alias, not flagUpdated", () => {
     const client = create(flagsResult);
     const updated = vi.fn();

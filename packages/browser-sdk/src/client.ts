@@ -719,6 +719,11 @@ export class ReflagClient {
     return this.state;
   }
 
+  /** Distinguish a context change from first initialization. @internal */
+  getIsUpdatingContext() {
+    return this.contextUpdateLoading;
+  }
+
   /**
    * Add an event listener
    *
@@ -1218,6 +1223,11 @@ export class ReflagClient {
    */
   refresh() {
     return this.flagsClient.refreshFlags();
+  }
+
+  /** Check-free snapshot version including metadata and loading changes. @internal */
+  getOptInFlagsRevision() {
+    return this.flagsClient.getOptInFlagsRevision();
   }
 
   /**

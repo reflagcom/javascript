@@ -402,7 +402,8 @@ function createLoadingStore(client: ReflagClient) {
     getLoadingPromise,
     finish,
     isLoading: (initialLoading: boolean) =>
-      (hasInitialized || initialLoading) && isClientLoading(client),
+      (hasInitialized || initialLoading || !!client.getIsUpdatingContext?.()) &&
+      isClientLoading(client),
   };
 }
 
@@ -761,29 +762,26 @@ function useFlagValue(
 }
 
 function createOptInStore(client: ReflagClient) {
-  // These reads request metadata and copy the results. Only refresh on raw
-  // updates or subscription, not on every React snapshot check.
-  const read = () => ({
-    flags: client.getOptInFlags() as OptInFlag[],
-    isLoading: client.getIsLoadingOptInFlags(),
-  });
-  let snapshot = read();
+  // An unbatched render can start from flagUpdated before flagsUpdated runs.
+  // Check the current revision rather than relying on notification order.
+  let revision: number | undefined;
+  let snapshot: { flags: OptInFlag[]; isLoading: boolean } | undefined;
   return {
-    getSnapshot: () => snapshot,
-    subscribe(notify: () => void) {
-      const refresh = () => {
-        const next = read();
-        if (jsonValueEqual(snapshot, next)) return;
-        snapshot = next;
-        notify();
+    getSnapshot() {
+      const current = client.getOptInFlagsRevision?.();
+      if (snapshot && current !== undefined && current === revision)
+        return snapshot;
+      const next = {
+        flags: client.getOptInFlags() as OptInFlag[],
+        isLoading: client.getIsLoadingOptInFlags(),
       };
-      const offFlags = client.on("flagsUpdated", refresh);
-      const offLoading = client.on("optInFlagsLoadingUpdated", (isLoading) => {
-        if (isLoading === snapshot.isLoading) return;
-        snapshot = { ...snapshot, isLoading };
-        notify();
-      });
-      refresh(); // Catch updates between render and subscription.
+      revision = current;
+      if (!snapshot || !jsonValueEqual(snapshot, next)) snapshot = next;
+      return snapshot;
+    },
+    subscribe(notify: () => void) {
+      const offFlags = client.on("flagsUpdated", notify);
+      const offLoading = client.on("optInFlagsLoadingUpdated", notify);
       return () => {
         offFlags();
         offLoading();

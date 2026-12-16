@@ -4,6 +4,7 @@ import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import React, { Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { renderToString } from "react-dom/server";
 import {
   afterAll,
@@ -704,63 +705,69 @@ describe("provider and independent hooks", () => {
     expect(result.current.client.getContext().user?.role).toBe("admin");
   });
 
-  test("keeps loading and Suspense in sync with flags during a context transition", async () => {
-    const client = create();
-    await client.initialize();
-    const pending = gate();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json(response);
-      }),
-    );
-    const commits: [boolean, boolean][] = [];
-    const suspenseCommits: boolean[] = [];
-    function Flag() {
-      const enabled = useFlag("release");
-      const loading = useIsLoading();
-      useLayoutEffect(() => {
-        commits.push([enabled, loading]);
+  test.each([false, true])(
+    "keeps loading and Suspense in sync with flags during a context transition (mount mid-fetch: %s)",
+    async (mountMidFetch) => {
+      const client = create();
+      await client.initialize();
+      const pending = gate();
+      server.use(
+        http.get(/\/flags\/evaluated$/, async () => {
+          await pending.promise;
+          return HttpResponse.json(response);
+        }),
+      );
+      const commits: [boolean, boolean][] = [];
+      const suspenseCommits: boolean[] = [];
+      function Flag() {
+        const enabled = useFlag("release");
+        const loading = useIsLoading();
+        useLayoutEffect(() => {
+          commits.push([enabled, loading]);
+        });
+        return null;
+      }
+      function SuspenseFlag() {
+        const enabled = useFlagSuspense("release");
+        useLayoutEffect(() => {
+          suspenseCommits.push(enabled);
+        });
+        return <span>{String(enabled)}</span>;
+      }
+      const mount = () =>
+        render(
+          <ReflagClientProvider client={client} initialLoading={false}>
+            <Flag />
+            <Suspense fallback="Loading">
+              <SuspenseFlag />
+            </Suspense>
+          </ReflagClientProvider>,
+        );
+      const existing = mountMidFetch ? undefined : mount();
+      if (existing) expect(commits).toEqual([[true, false]]);
+      let updating!: Promise<void>;
+      act(() => {
+        React.startTransition(() => {
+          updating = client.setContext({ user: { id: "bob" } });
+        });
       });
-      return null;
-    }
-    function SuspenseFlag() {
-      const enabled = useFlagSuspense("release");
-      useLayoutEffect(() => {
-        suspenseCommits.push(enabled);
-      });
-      return <span>{String(enabled)}</span>;
-    }
-    const view = render(
-      <ReflagClientProvider client={client} initialLoading={false}>
-        <Flag />
-        <Suspense fallback="Loading">
-          <SuspenseFlag />
-        </Suspense>
-      </ReflagClientProvider>,
-    );
-    expect(commits).toEqual([[true, false]]);
-    let updating!: Promise<void>;
-    act(() => {
-      React.startTransition(() => {
-        updating = client.setContext({ user: { id: "bob" } });
-      });
-    });
-    try {
-      expect(commits).toContainEqual([false, true]);
-      expect(commits).not.toContainEqual([false, false]);
-      expect(suspenseCommits).not.toContain(false);
-      expect(view.getByText("Loading")).toBeTruthy();
-    } finally {
-      await act(async () => {
-        pending.resolve();
-        await updating;
-      });
-    }
-    expect(commits.at(-1)).toEqual([true, false]);
-    expect(suspenseCommits.at(-1)).toBe(true);
-    expect(view.container.textContent).toBe("true");
-  });
+      const view = existing ?? mount();
+      try {
+        expect(commits).toContainEqual([false, true]);
+        expect(commits).not.toContainEqual([false, false]);
+        expect(suspenseCommits).not.toContain(false);
+        expect(view.getByText("Loading")).toBeTruthy();
+      } finally {
+        await act(async () => {
+          pending.resolve();
+          await updating;
+        });
+      }
+      expect(commits.at(-1)).toEqual([true, false]);
+      expect(suspenseCommits.at(-1)).toBe(true);
+      expect(view.container.textContent).toBe("true");
+    },
+  );
 
   test("reflects context loading without temporarily exposing the previous user's value", async () => {
     const pending = gate();
@@ -910,42 +917,47 @@ describe("opt-in hooks", () => {
     });
   });
 
-  test("commits matching direct and opt-in values during a transition", async () => {
-    const initial = state();
-    const release = {
-      ...selected(false),
-      optInEnabled: true,
-      optIn: {
-        name: "Try",
-        description: null,
-        userOptedIn: false,
-        companyOptedIn: false,
-        isOptedIn: false,
-      },
-    };
-    initial.flags.release = release;
-    const client = create(initial);
-    await client.initialize();
-    const commits: [boolean, boolean, boolean][] = [];
-    renderHook(
-      () => {
-        const value = useFlag("release");
-        const { flags, isLoading } = useOptInFlags();
-        useLayoutEffect(() => {
-          commits.push([value, flags[0].value, isLoading]);
+  test.each([false, true])(
+    "commits matching direct and opt-in values (unbatched: %s)",
+    async (unbatched) => {
+      const initial = state();
+      const release = {
+        ...selected(false),
+        optInEnabled: true,
+        optIn: {
+          name: "Try",
+          description: null,
+          userOptedIn: false,
+          companyOptedIn: false,
+          isOptedIn: false,
+        },
+      };
+      initial.flags.release = release;
+      const client = create(initial);
+      await client.initialize();
+      const commits: [boolean, boolean, boolean][] = [];
+      renderHook(
+        () => {
+          const value = useFlag("release");
+          const { flags, isLoading } = useOptInFlags();
+          useLayoutEffect(() => {
+            commits.push([value, flags[0].value, isLoading]);
+          });
+        },
+        { wrapper: clientProvider(client) },
+      );
+      expect(commits.at(-1)).toEqual([false, false, false]);
+      commits.length = 0;
+      // React 17 can commit from the per-key callback before flagsUpdated fires.
+      if (unbatched) client.on("flagUpdated", () => flushSync(() => undefined));
+      act(() => {
+        React.startTransition(() => {
+          client.updateFlags({ release: { ...release, value: true } });
         });
-      },
-      { wrapper: clientProvider(client) },
-    );
-    expect(commits.at(-1)).toEqual([false, false, false]);
-    commits.length = 0;
-    act(() => {
-      React.startTransition(() => {
-        client.updateFlags({ release: { ...release, value: true } });
       });
-    });
-    expect(commits).toEqual([[true, true, false]]);
-  });
+      expect(commits).toEqual([[true, true, false]]);
+    },
+  );
 
   test("updates opt-in membership while an override keeps the value unchanged", async () => {
     const optIn = {
