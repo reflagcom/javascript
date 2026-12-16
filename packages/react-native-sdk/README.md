@@ -35,16 +35,20 @@ import { ReflagProvider } from "@reflag/react-native-sdk";
 ### 2. Use `useFlag(<flagKey>)`
 
 ```tsx
-import { useFlag } from "@reflag/react-native-sdk";
+import { Button } from "react-native";
+import { useFlag, useTrack } from "@reflag/react-native-sdk";
 
 function StartHuddleButton() {
-  const { isEnabled, track } = useFlag("huddle");
+  const isEnabled = useFlag("huddle"); // true or false
+  const track = useTrack();
 
   if (!isEnabled) return null;
 
-  return <Button title="Start huddle" onPress={track} />;
+  return <Button title="Start huddle" onPress={() => void track("huddle")} />;
 }
 ```
+
+To read a multivariate flag, pass a default, such as `useFlag("huddle-settings", { maxParticipants: 10 })`. The default sets the return type.
 
 See the [React SDK README](../react-sdk/README.md) for more details.
 
@@ -106,29 +110,49 @@ export function App() {
 
 ## Suspense loading
 
-Enable `<Suspense>` support by setting the `suspense` prop on the provider and wrap components that call `useFlag` in a Suspense boundary:
+`useFlag()` never suspends. To use `<Suspense>`, read flags with `useFlagSuspense()`, which takes the same arguments as `useFlag()`, and wrap the components that call it in a Suspense boundary:
 
 ```tsx
 import { Suspense } from "react";
 import { ActivityIndicator } from "react-native";
-import { ReflagProvider } from "@reflag/react-native-sdk";
+import { ReflagProvider, useFlagSuspense } from "@reflag/react-native-sdk";
 
-<ReflagProvider publishableKey="{YOUR_PUBLISHABLE_KEY}" suspense>
+function Huddles() {
+  const isEnabled = useFlagSuspense("huddle");
+  return isEnabled ? <HuddleScreen /> : null;
+}
+
+<ReflagProvider publishableKey="{YOUR_PUBLISHABLE_KEY}">
   <Suspense fallback={<ActivityIndicator />}>
-    <App />
+    <Huddles />
   </Suspense>
 </ReflagProvider>;
 ```
 
-You can also override the behavior for one call with `useFlag("huddle", { suspense: true })`.
+The provider's `suspense` prop only applies to `useOptInFlags()`.
 
 ## Bootstrapping
 
 You can use `<ReflagBootstrappedProvider>` in React Native when you already have pre-fetched flags and want to avoid an initial fetch.
-Pass the full object returned by the Node SDK's `getFlagsForBootstrap()` directly as the provider's `flags` prop; it includes `context`, evaluated `flags`, and an optional `flagStateVersion`.
+Pass the full object returned by the Node SDK's `getFlagsForBootstrap()` directly as the provider's `flags` prop; it includes `protocolVersion`, `context`, evaluated `flags`, and an optional `flagStateVersion`.
 
-If you want live flag updates to continue working after bootstrapping, use a recent `@reflag/node-sdk` so `getFlagsForBootstrap()` includes `flagStateVersion`.
+Use `@reflag/node-sdk` v2 to produce the bootstrap data. It only includes flags marked as not secret (`secret: false`), and the app can read the context you bootstrap, so leave out secrets and server-only attributes.
 
 After bootstrapping, any live flag updates are fetched directly by the client SDK from Reflag using the client-visible context. If your bootstrapped snapshot depends on server-only or secret context that is not available in the app, later live refreshes may differ. In that case, keep `enableLiveFlagUpdates` disabled.
 
 For bootstrap usage patterns and options, see the [React SDK bootstrapping docs](../react-sdk/README.md#server-side-rendering-and-bootstrapping).
+
+## Migrating from v1
+
+- `useFlag()` returns the flag's value: replace `const { isEnabled } = useFlag(key)` with `const isEnabled = useFlag(key)`.
+- Move remote config to a multivariate flag and read it with a default, such as `useFlag("model", "quick")`. Existing remote config isn't converted automatically.
+- Use `useTrack()` instead of the flag's `track()`, and send feedback with `useSendFeedback()`.
+- Replace `useFlag(key, { suspense: true })` with `useFlagSuspense(key)`, and the flag's `isLoading` property with `useIsLoading()`.
+- `useFeature()` is removed. Use `useFlag()` instead.
+- Use the `setOptIn` function returned by `useOptInFlags()`. `useSetOptIn()` still works but is deprecated.
+- Opt-in entries have a Boolean `value` instead of `isEnabled`.
+- Remove `fallbackFlags` and pass a default to each read instead, such as `useFlag("huddle", true)`.
+- If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time.
+- If you generate type declarations, regenerate them with the v2 CLI.
+
+See the [migration guide](https://docs.reflag.com/supported-languages/migrating-from-v1) for the full steps.

@@ -5,6 +5,7 @@ import { AblySSEChannel, openAblySSEChannel } from "../sse";
 import { Position } from "../ui/types";
 import { logResponseError } from "../utils/responseError";
 import { retryOnThrow } from "../utils/retry";
+import { EmptyFeedbackReplyError, FEEDBACK_SUBMIT_ERROR } from "./constants";
 import {
   FeedbackPromptCompletionHandler,
   parsePromptMessage,
@@ -12,11 +13,7 @@ import {
 } from "./prompts";
 import * as feedbackLib from "./ui";
 import { DEFAULT_POSITION } from "./ui";
-import {
-  FeedbackSubmission,
-  FeedbackTranslations,
-  OpenFeedbackFormOptions,
-} from "./ui/types";
+import { FeedbackTranslations, OpenFeedbackFormOptions } from "./ui/types";
 
 const INITIAL_FETCH_RETRY_DELAYS_MS = [0, 5000];
 
@@ -58,17 +55,6 @@ export type RequestFeedbackData = Omit<
    * Company ID from your own application.
    */
   companyId?: string;
-
-  /**
-   * Allows you to handle a copy of the already submitted
-   * feedback.
-   *
-   * This can be used for side effects, such as storing a
-   * copy of the feedback in your own application or CRM.
-   *
-   * @param {Object} data
-   */
-  onAfterSubmit?: (data: FeedbackSubmission) => void;
 
   /**
    * Flag key.
@@ -175,6 +161,8 @@ export type FeedbackPrompt = {
 };
 
 export type FeedbackPromptReply = {
+  /** ID of the saved feedback to update when changing a rating or adding a comment. */
+  feedbackId?: string;
   question: string;
   companyId?: string;
   score?: number;
@@ -262,6 +250,7 @@ export async function feedback(
   const res = await httpClient.post({
     path: `/feedback`,
     body: feedbackPayload,
+    keepalive: true,
   });
 
   if (!res.ok) {
@@ -274,6 +263,13 @@ export async function feedback(
 
   logger.debug(`sent feedback`, res);
   return res;
+}
+
+/** An update can acknowledge the score without returning a new ID. */
+export async function readScoreResponse(response: Response | undefined) {
+  if (!response?.ok) throw new Error(FEEDBACK_SUBMIT_ERROR);
+  const body = (await response.text()).trim();
+  return body ? JSON.parse(body) : {};
 }
 
 export class AutoFeedback {
@@ -372,40 +368,22 @@ export class AutoFeedback {
     message: FeedbackPrompt,
     completionHandler: FeedbackPromptCompletionHandler,
   ) {
-    let feedbackId: string | undefined = undefined;
-
-    await this.feedbackPromptEvent({
+    const promptFields = {
       promptId: message.promptId,
       featureId: message.featureId,
       promptedQuestion: message.question,
-      event: "shown",
       userId,
-    });
+    };
+    await this.feedbackPromptEvent({ ...promptFields, event: "shown" });
 
-    const replyCallback: FeedbackPromptReplyHandler = async (reply) => {
-      if (!reply) {
-        await this.feedbackPromptEvent({
-          promptId: message.promptId,
-          featureId: message.featureId,
-          event: "dismissed",
-          userId,
-          promptedQuestion: message.question,
-        });
-
-        completionHandler();
-        return;
-      }
-
+    const submitReply = async (reply: FeedbackPromptReply) => {
       const feedbackPayload = {
-        feedbackId: feedbackId,
-        featureId: message.featureId,
-        userId,
+        ...promptFields,
+        feedbackId: reply.feedbackId,
         companyId: reply.companyId,
         score: reply.score,
         comment: reply.comment,
-        promptId: message.promptId,
         question: reply.question,
-        promptedQuestion: message.question,
         source: "prompt",
       } satisfies FeedbackPayload;
 
@@ -416,32 +394,47 @@ export class AutoFeedback {
       );
 
       completionHandler();
+      return response;
+    };
 
-      if (response && response.ok) {
-        return await response?.json();
+    const replyCallback: FeedbackPromptReplyHandler = async (reply) => {
+      if (!reply) {
+        await this.feedbackPromptEvent({ ...promptFields, event: "dismissed" });
+
+        completionHandler();
+        return;
       }
-      return;
+
+      const response = await submitReply(reply);
+      if (!response?.ok) return;
+      const body = (await response.text()).trim();
+      if (!body && !reply.feedbackId) {
+        throw new EmptyFeedbackReplyError(
+          "Feedback accepted without a response body",
+        );
+      }
+      const result = body ? JSON.parse(body) : {};
+      if (!reply.feedbackId) return result;
+      return { ...result, feedbackId: result?.feedbackId || reply.feedbackId };
     };
 
     const handlers: FeedbackPromptHandlerCallbacks = {
       reply: replyCallback,
-      openFeedbackForm: (options) => {
+      openFeedbackForm: (options = {}) => {
         feedbackLib.openFeedbackForm({
           key: message.featureId,
           title: message.question,
-          onScoreSubmit: async (data) => {
-            const res = await replyCallback(data);
-            feedbackId = res.feedbackId;
-            return { feedbackId: res.feedbackId };
-          },
+          onScoreSubmit: async (data) =>
+            readScoreResponse(await submitReply(data)),
           onSubmit: async (data) => {
-            await replyCallback(data);
-            options.onAfterSubmit?.(data);
+            const res = await submitReply(data);
+            if (!res?.ok) throw new Error(FEEDBACK_SUBMIT_ERROR);
           },
           onDismiss: () => replyCallback(null),
           position: this.position,
           translations: this.feedbackTranslations,
           ...options,
+          onAfterSubmit: options.onAfterSubmit?.bind(options),
         });
       },
     };

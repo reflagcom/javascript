@@ -19,17 +19,7 @@ export async function initOpenFeature() {
     console.error("No publishable key set for Reflag");
     return;
   }
-  reflagProvider = new ReflagBrowserSDKProvider({
-    publishableKey,
-    fallbackFlags: {
-      huddle: {
-        key: "zoom", // huddleMeetingProvider
-        payload: {
-          joinUrl: "https://zoom.us/join",
-        },
-      },
-    },
-  });
+  reflagProvider = new ReflagBrowserSDKProvider({ publishableKey });
   return OpenFeature.setProviderAndWait(reflagProvider);
 }
 

@@ -1,8 +1,10 @@
 ---
 "@reflag/browser-sdk": minor
 "@reflag/react-sdk": minor
+"@reflag/react-native-sdk": minor
+"@reflag/vue-sdk": minor
 ---
 
-Add a per-flag `flagUpdated` event that publishes each initial flag value during initialization, including bootstrapped flags after applying cached overrides. Subsequent events fire only when the effective enabled/config value or flag presence changes. Include local overrides and config key/payload changes. The payload is `{ key, flag }`, with `flag` undefined on removal. Keep `flagsUpdated` unchanged for raw-data subscribers.
+Subscribe to `flagUpdated` to receive each initial flag after local overrides, then only additions, removals and JSON value changes. The event carries `{ key, flag }`, with `flag` undefined on removal. Use `flagsUpdated` for the full results, including metadata changes.
 
-Subscribe React `useFlag()` to updates for its own key so unrelated flag updates and metadata-only changes do not trigger rerenders. Keep enabled/config reads and check telemetry consistent during concurrent React updates, while continuing to use the latest evaluation metadata for unchanged values.
+In React and React Native, `useFlag()` and `useFlagSuspense()` no longer rerender or record checks for unrelated flag updates or changes to evaluation metadata alone. The next read uses the latest selection.

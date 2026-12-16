@@ -131,7 +131,7 @@ console.log(flags.data);
 `createFlag` and `updateFlag` return the latest flag details together with
 `flagStateVersions`, keyed by environment ID.
 
-Use `null` to clear nullable fields like `description` or `ownerUserId` on update.
+Flags are Boolean unless you pass `flagType: "multivariate"`. Use `null` to clear nullable fields like `description` or `ownerUserId` on update.
 
 ```typescript
 const created = await api.createFlag({

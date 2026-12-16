@@ -2,7 +2,7 @@
 
 Vue client side library for [Reflag.com](https://reflag.com)
 
-Reflag supports flag toggling, tracking flag usage, requesting feedback on features and remotely configuring flags.
+Reflag supports flag toggling, tracking flag usage, requesting feedback on features and [multivariate flags](#multivariate-flags) that return strings, numbers or JSON objects.
 
 The Reflag Vue SDK comes with the same built-in toolbar as the browser SDK which appears on `localhost` by default.
 
@@ -21,18 +21,14 @@ If you have been using the Bucket SDKs, the following list will help you migrate
 - `Bucket*` classes, and types have been renamed to `Reflag*` (e.g. `BucketClient` is now `ReflagClient`)
 - `Feature*` classes, and types have been renamed to `Feature*` (e.g. `Feature` is now `Flag`, `RawFeatures` is now `RawFlags`)
 - All methods that contained `feature` in the name have been renamed to use the `flag` terminology (e.g. `getFeature` is `getFlag`)
-- The `fallbackFeatures` property in client constructor and configuration files has been renamed to `fallbackFlags`
+- The `fallbackFeatures` property has been removed; pass a default to each `useFlag()` read instead
 - `featureKey` has been renamed to `flagKey` in all methods that accepts that argument
 - The SDKs will not emit `evaluate` and `evaluate-config` events anymore
 - The new cookies that are stored in the client's browser are now `reflag-*` prefixed instead og `bucket-*`
 - The `featuresUpdated` hook has been renamed to `flagsUpdated`
 - The `checkIsEnabled` and `checkConfig` hooks have been removed, use `check` from now on
 
-To ease in transition to Reflag SDK, some of the old methods have been preserved as aliases to the new methods:
-
-- `getFeature` method is an alias for `getFlag`
-- `getFeatures` method is an alias for `getFlags`
-- `featuresUpdated` hook is an alias for `flagsUpdated`
+To ease in transition to Reflag SDK, the `featuresUpdated` hook has been preserved as an alias for `flagsUpdated`. The `getFeature` and `getFeatures` aliases have been removed; use `getFlag` and `getFlags` instead.
 
 If you are running with strict Content Security Policies active on your website, you will need change them as follows:
 
@@ -51,28 +47,32 @@ Add the `ReflagProvider` context provider to your application:
 ```vue
 <script setup lang="ts">
 import { ReflagProvider } from "@reflag/vue-sdk";
+
+const publishableKey = "your-publishable-key";
 </script>
 
-<ReflagProvider
-  :publishable-key="publishableKey"
-  :context="{
-    user: { id: 'user_123', name: 'John Doe', email: 'john@acme.com' },
-    company: { id: 'acme_inc', plan: 'pro' },
-  }"
->
-  <!-- your app -->
-</ReflagProvider>
+<template>
+  <ReflagProvider
+    :publishable-key="publishableKey"
+    :context="{
+      user: { id: 'user_123', name: 'John Doe', email: 'john@acme.com' },
+      company: { id: 'acme_inc', plan: 'pro' },
+    }"
+  >
+    <!-- your app -->
+  </ReflagProvider>
+</template>
 ```
 
 If using Nuxt, wrap `<ReflagProvider>` in `<ClientOnly>`. `<ReflagProvider>` only renders client-side currently.
 
-### 2. Use `useFlag get flag status
+### 2. Use `useFlag` to get flag status
 
 ```vue
 <script setup lang="ts">
 import { useFlag } from "@reflag/vue-sdk";
 
-const { isEnabled } = useFlag("huddles");
+const isEnabled = useFlag("huddles"); // ShallowRef<boolean>
 </script>
 
 <template>
@@ -82,7 +82,7 @@ const { isEnabled } = useFlag("huddles");
 </template>
 ```
 
-See [useFlag()](#useflag) for a full example
+`useFlag()` returns a ref. Vue unwraps it in templates; use `.value` in script. See [useFlag()](#useflag) for a full example
 
 ## Setting context
 
@@ -135,35 +135,57 @@ A number of special attributes exist:
 - `email` -- the email of the user,
 - `avatar` -- the URL for `user`/`company` avatar image.
 
-To retrieve flags along with their targeting information, use `useFlag(key: string)` hook (described in a section below).
+To retrieve a flag's value, use the `useFlag(key: string)` hook (described in a section below).
 
-Note that accessing `isEnabled` on the object returned by `useFlag()` automatically
-generates a `check` event.
+Note that each `useFlag()` read automatically generates a `check` event.
 
-## Remote config
+## Multivariate flags
 
-Remote config is a dynamic and flexible approach to configuring flag behavior outside of your app – without needing to re-deploy it.
+Multivariate flags are a dynamic and flexible approach to configuring flag behavior outside of your app – without needing to re-deploy it.
 
-Similar to `isEnabled`, each flag accessed using the `useFlag()` hook, has a `config` property. This configuration is managed from within Reflag. It is managed similar to the way access to flags is managed, but instead of the
-binary `isEnabled` you can have multiple configuration values which are given to different user/companies.
+Instead of a Boolean, a multivariate flag returns one of several values, which can be strings, numbers or JSON objects. The values are managed from within Reflag, similar to the way access to flags is managed, and different users/companies can get different values.
 
-### Get started with Remote config
+### Get started with multivariate flags
+
+Read a multivariate flag by passing a default. The default sets the type of the returned ref:
 
 ```ts
-const {
-  isEnabled,
-  config: { key, payload },
-} = useFlag("huddles");
+const settings = useFlag("huddle-settings", {
+  maxTokens: 1000,
+  model: "gpt-3.5",
+});
 
-// isEnabled: true,
-// key: "gpt-3.5",
-// payload: { maxTokens: 10000, model: "gpt-3.5-beta1" }
+// settings.value: { maxTokens: 10000, model: "gpt-3.5-beta1" }
+
+useFlag("model", "quick"); // ShallowRef<string>
+useFlag("limit", 10); // ShallowRef<number>
+useFlag("anything", null); // ShallowRef<FlagValue>, any JSON value
 ```
 
-`key` is mandatory for a config, but if a flag has no config or no config value was matched against the context, the `key` will be `undefined`. Make sure to check against this case when trying to use the configuration in your application. `payload` is an optional JSON value for arbitrary configuration needs.
+`useFlag()` returns the default while flags load, or if the flag is missing or has a different JSON type, so make sure your default is a value your application can use. Pass `null` to accept any JSON value, then check its type before using it. The SDK doesn't check object fields or fill in missing fields from your default.
 
-Note that, similar to `isEnabled`, accessing `config` on the object returned by `useFlag()` automatically
-generates a `check` event.
+Without a default, `useFlag()` expects a Boolean and returns `false` if the flag is missing or isn't a Boolean.
+
+Note that, similar to Boolean flags, each read of a multivariate flag automatically generates a `check` event.
+
+Remote config from v1 isn't converted automatically. Move each remote config to a multivariate flag; see [Migrating from v1](#migrating-from-v1).
+
+## Type safety
+
+You can register your flags to get autocompletion for their keys and type checks for the defaults you pass:
+
+```ts
+import "@reflag/vue-sdk";
+
+declare module "@reflag/vue-sdk" {
+  interface Flags {
+    huddles: boolean;
+    "huddle-settings": { maxParticipants: number };
+  }
+}
+```
+
+The checks happen at compile time only. To generate the declarations, run `npx reflag flags types` with the `vue` format.
 
 ## `<ReflagProvider>` component
 
@@ -218,21 +240,26 @@ The `<ReflagBootstrappedProvider>` component is a specialized version of `Reflag
 
 ```vue
 <script setup lang="ts">
-import { ReflagBootstrappedProvider } from "@reflag/vue-sdk";
+import {
+  type BootstrappedFlags,
+  ReflagBootstrappedProvider,
+} from "@reflag/vue-sdk";
 
-// Pre-fetched flags (typically from your server/SSR layer)
-const bootstrappedFlags = {
+// Pre-fetched flags (typically from `getFlagsForBootstrap()` in your server/SSR layer)
+const bootstrappedFlags: BootstrappedFlags = {
+  protocolVersion: 2,
   context: {
     user: { id: "user123", name: "John Doe", email: "john@acme.com" },
     company: { id: "company456", name: "Acme Inc", plan: "enterprise" },
   },
   flags: {
-    huddles: {
-      isEnabled: true,
-      config: {
-        key: "enhanced",
-        payload: { maxParticipants: 50, videoQuality: "hd" },
-      },
+    huddles: { value: true, resolved: true, ruleResults: [], errors: [] },
+    "huddle-settings": {
+      value: { maxParticipants: 50, videoQuality: "hd" },
+      variantKey: "enhanced",
+      resolved: true,
+      ruleResults: [],
+      errors: [],
     },
   },
   flagStateVersion: 42,
@@ -251,13 +278,16 @@ const bootstrappedFlags = {
 
 ### Getting bootstrapped flags
 
-You'll typically generate the `bootstrappedFlags` object on your server using the Node.js SDK or by fetching from the Reflag API. Pass the full object returned by `getFlagsForBootstrap()` directly to `<ReflagBootstrappedProvider>`. It contains:
+You'll typically generate the `bootstrappedFlags` object on your server using the Node.js SDK. Pass the full object returned by `getFlagsForBootstrap()` directly to `<ReflagBootstrappedProvider>`. It contains:
 
+- `protocolVersion`: the bootstrap format version
 - `context`: the evaluation context used on the server
 - `flags`: the evaluated raw flags
 - `flagStateVersion`: an optional version used to avoid redundant live-update refreshes immediately after bootstrapping
 
-If you want live flag updates to continue working after bootstrapping, use a recent `@reflag/node-sdk` so `getFlagsForBootstrap()` includes `flagStateVersion`.
+`getFlagsForBootstrap()` only includes flags that are marked as not secret (`secret: false`). Secret flags can still be read on the server. Because the browser can read the bootstrapped context, include only browser-safe attributes in it.
+
+Use `@reflag/node-sdk` v2 to produce the bootstrap data. The Vue SDK v2 doesn't accept bootstrap data from Node SDK v1.
 
 With `ReflagBootstrappedProvider`, `useOptInFlags()` requests a flags refresh on first use. It reports `isLoading: true` until that refresh settles.
 
@@ -287,7 +317,7 @@ const bootstrappedFlags = client.getFlagsForBootstrap(context);
 
 `ReflagBootstrappedProvider` accepts all the same props as `ReflagProvider` except:
 
-- `flags`: The pre-fetched bootstrapped state object containing `context`, evaluated `flags`, and an optional `flagStateVersion`
+- `flags`: The pre-fetched bootstrapped state object containing `protocolVersion`, `context`, evaluated `flags`, and an optional `flagStateVersion`
 - All other props available in `ReflagProvider` are supported except `context`, `user`, `company`, and `otherContext` (which are extracted from `flags.context`)
 
 If the `flags` prop is not provided or is undefined, the provider will not initialize the client and will render in a non-loading state.
@@ -316,8 +346,8 @@ const client = new ReflagClient({
   // ... other configuration options
 });
 
-// Initialize the client
-await client.initialize();
+// Initialize the client. The provider shows the loading slot until it's ready.
+void client.initialize();
 </script>
 
 <template>
@@ -345,41 +375,41 @@ The `ReflagClientProvider` accepts the following props:
 
 ### `useFlag()`
 
-Returns the state of a given flag for the current context. The composable provides access to flags and their configurations.
+Returns the value of a given flag for the current context as a ref. The composable provides access to flags and their values.
 
-`useFlag()` returns an object with this shape:
-
-```ts
-{
-  isEnabled: boolean, // is the flag enabled
-  track: () => void, // send a track event when the flag is used
-  requestFeedback: (...) => void // open up a feedback dialog
-  config: {key: string, payload: any},  // remote configuration for this flag
-  isLoading: boolean // if you want to manage loading state at the flag level
-}
-```
+`useFlag(key)` returns a `ShallowRef<boolean>`. With a default, `useFlag(key, defaultValue)` returns a ref whose type comes from the default; see [Multivariate flags](#multivariate-flags). The ref updates when flag values change. Use `useTrack()` to send a track event when the flag is used, `useRequestFeedback()` to open up a feedback dialog, and `useIsLoading()` to manage loading state.
 
 Example:
 
 ```vue
 <script setup lang="ts">
-import { useFlag } from "@reflag/vue-sdk";
+import {
+  useFlag,
+  useIsLoading,
+  useRequestFeedback,
+  useTrack,
+} from "@reflag/vue-sdk";
 
-const { isEnabled, track, requestFeedback, config } = useFlag("huddles");
+const isLoading = useIsLoading();
+const isEnabled = useFlag("huddles");
+const settings = useFlag("huddle-settings", {
+  question: "How do you like the Huddles feature?",
+});
+const track = useTrack();
+const requestFeedback = useRequestFeedback();
 </script>
 
 <template>
   <div v-if="isLoading">Loading...</div>
   <div v-else-if="!isEnabled">Flag not available</div>
   <div v-else>
-    <button @click="track()">Start huddles!</button>
+    <button @click="track('huddles')">Start huddles!</button>
     <button
       @click="
         (e) =>
           requestFeedback({
-            title:
-              config.payload?.question ??
-              'How do you like the Huddles feature?',
+            flagKey: 'huddles',
+            title: settings.question,
             position: {
               type: 'POPOVER',
               anchor: e.currentTarget as HTMLElement,
@@ -395,22 +425,16 @@ const { isEnabled, track, requestFeedback, config } = useFlag("huddles");
 
 See the reference docs for details.
 
-### `useOptInFlags()` and `useSetOptIn()`
+### `useOptInFlags()`
 
-Use these composables to build an end-user opt-in UI for flags where opt-in is enabled in Reflag.
+Use this composable to build an end-user opt-in UI for flags where opt-in is enabled in Reflag. It returns the opt-in flags, their loading state and a `setOptIn` function.
 
 ```vue
 <script setup lang="ts">
-import {
-  type OptInFlag,
-  useIsLoading,
-  useOptInFlags,
-  useSetOptIn,
-} from "@reflag/vue-sdk";
+import { type OptInFlag, useIsLoading, useOptInFlags } from "@reflag/vue-sdk";
 
 const isProviderLoading = useIsLoading();
-const { flags: optInFlags, isLoading } = useOptInFlags();
-const setOptIn = useSetOptIn();
+const { flags: optInFlags, isLoading, setOptIn } = useOptInFlags();
 
 async function toggleOptIn(flag: OptInFlag) {
   try {
@@ -441,7 +465,9 @@ async function toggleOptIn(flag: OptInFlag) {
 </template>
 ```
 
-By default, `useSetOptIn()` changes the opt-in for the current user, so the current context must include a `user.id`. To manage the current company's opt-in instead, pass `scope: "company"`; the context must then include a `company.id`.
+Each entry includes the flag's `key`, `name`, `description`, a Boolean `value` that says whether the flag is on, and whether the user (`userOptedIn`) or company (`companyOptedIn`) has opted in.
+
+By default, `setOptIn` changes the opt-in for the current user, so the current context must include a `user.id`. To manage the current company's opt-in instead, pass `scope: "company"`; the context must then include a `company.id`.
 
 User and company opt-ins are managed independently. Setting `optedIn` to `false` removes the opt-in only for the selected scope. For example, cancelling a user's opt-in does not change the company's opt-in for the same flag.
 
@@ -449,7 +475,7 @@ User and company opt-ins are managed independently. Setting `optedIn` to `false`
 
 The promise resolves to a `Response`, or `undefined` if skipped due to invalid input, offline mode etc. Check `response?.ok` for success.
 
-`useOptInFlags()` returns `{ flags, isLoading }`, where both values are computed refs. With `ReflagBootstrappedProvider`, it fetches opt-in metadata on first use and reports `isLoading: true` until that refresh succeeds or fails.
+`useOptInFlags()` returns `{ flags, isLoading, setOptIn }`, where `flags` and `isLoading` are computed refs. The separate `useSetOptIn()` composable still works but is deprecated. With `ReflagBootstrappedProvider`, it fetches opt-in metadata on first use and reports `isLoading: true` until that refresh succeeds or fails.
 
 If fetching opt-in metadata fails, loading ends without exposing an error. Call `client.refresh()` on the client returned by `useClient()` to retry.
 
@@ -459,7 +485,7 @@ With a regular `ReflagProvider`, opt-in metadata arrives as part of the normal i
 
 `useTrack()` returns a function which lets you send custom events to Reflag. It takes a string argument with the event name and optionally an object with properties to attach the event.
 
-Using `track` returned from `useFlag()` calls this track function with the flag key as the event name.
+By default Reflag expects event names to align with the flag keys, so to track usage of a flag, call `track` with the flag key as the event name.
 
 ```vue
 <script setup lang="ts">
@@ -504,11 +530,6 @@ const requestFeedback = useRequestFeedback();
             type: 'POPOVER',
             anchor: e.currentTarget as HTMLElement,
           },
-          // Optional custom styling
-          style: {
-            theme: 'light',
-            primaryColor: '#007AFF',
-          },
         })
     "
   >
@@ -529,7 +550,8 @@ import { useSendFeedback } from "@reflag/vue-sdk";
 
 const sendFeedback = useSendFeedback();
 
-const handleSubmit = async (data: FormData) => {
+const handleSubmit = async (event: Event) => {
+  const data = new FormData(event.currentTarget as HTMLFormElement);
   await sendFeedback({
     flagKey: "reflag-flag-key",
     score: parseInt(data.get("score") as string),
@@ -539,7 +561,7 @@ const handleSubmit = async (data: FormData) => {
 </script>
 
 <template>
-  <form @submit="handleSubmit">
+  <form @submit.prevent="handleSubmit">
     <!-- form content -->
   </form>
 </template>
@@ -634,14 +656,21 @@ const isLoading = useIsLoading();
 
 ### `useOnEvent()`
 
-For most integrations, subscribe to `flagUpdated` to receive initial flag values and react to subsequent value changes. `useOnEvent()` automatically handles mounting and unmounting of the listener.
+Vue composable for listening to Reflag client events. This composable automatically handles mounting and unmounting of event listeners.
+
+Available events include:
+
+- `flagUpdated`: Initial flag values if already subscribed during initialization, then additions, removals and JSON value changes, including local overrides
+- `flagsUpdated`: The full set of results, including metadata-only updates
+- `track`: Triggered when tracking events are sent
 
 ```vue
 <script setup lang="ts">
 import { useOnEvent } from "@reflag/vue-sdk";
 
 useOnEvent("flagUpdated", ({ key, flag }) => {
-  console.log(key, flag);
+  if (flag === undefined) console.log(key, "removed");
+  else console.log(key, flag.value);
 });
 </script>
 
@@ -650,12 +679,6 @@ useOnEvent("flagUpdated", ({ key, flag }) => {
 </template>
 ```
 
-`flagUpdated` publishes one initial value per flag during client initialization, including bootstrapped and disabled flags. Bootstrapped values are published after cached overrides are applied, without fetching. Mount the subscription before initialization to receive these events; subscriptions added afterward do not receive a replay. Use `useClient().getFlags()` to read current raw flags without generating checks.
-
-After initialization, the event fires only when a flag's effective enabled value (including local overrides), config key/payload, or presence changes. The payload is `{ key, flag }`; `flag` contains raw flag data and is undefined when removed.
-
-Use `flagsUpdated` if you need to observe refreshed raw flag data, even when enabled/config values stay the same. It delivers the full flag map and also fires for metadata-only updates. A refresh returning identical raw flag data does not emit this event. See the [Browser SDK event listeners](../browser-sdk/README.md#event-listeners) for the full event list.
-
 You can also provide a specific client instance if needed:
 
 ```vue
@@ -663,12 +686,15 @@ You can also provide a specific client instance if needed:
 import { ReflagClient } from "@reflag/browser-sdk";
 import { useOnEvent } from "@reflag/vue-sdk";
 
-const myReflagClient = new ReflagClient({ publishableKey: "publishableKey" });
+const myReflagClient = new ReflagClient({
+  publishableKey: "your-publishable-key",
+});
+void myReflagClient.initialize();
 
 useOnEvent(
-  "flagUpdated",
-  ({ key, flag }) => {
-    console.log(key, flag);
+  "flagsUpdated",
+  () => {
+    console.log("flags updated");
   },
   myReflagClient,
 );
@@ -678,6 +704,19 @@ useOnEvent(
   <!-- your component content -->
 </template>
 ```
+
+## Migrating from v1
+
+- `useFlag()` returns the flag's value as a ref: replace `const { isEnabled } = useFlag(key)` with `const isEnabled = useFlag(key)`. Use `.value` in script.
+- Move remote config to a multivariate flag and read it with a default, such as `useFlag("model", "quick")`. Existing remote config isn't converted automatically.
+- Use `useTrack()` and `useRequestFeedback()` instead of the flag's `track()` and `requestFeedback()`, and `useIsLoading()` instead of the flag's `isLoading`.
+- Use the `setOptIn` function returned by `useOptInFlags()`. `useSetOptIn()` still works but is deprecated.
+- Opt-in entries have a Boolean `value` instead of `isEnabled`.
+- Remove `fallbackFlags` and pass a default to each read instead, such as `useFlag("huddles", true)`.
+- If you bootstrap from the server, upgrade the Node SDK that produces the bootstrap data to v2 at the same time, and mark the flags the browser needs as not secret.
+- If you generate type declarations, regenerate them with the v2 CLI.
+
+See the [migration guide](https://docs.reflag.com/supported-languages/migrating-from-v1) for the full steps.
 
 ## Content Security Policy (CSP)
 

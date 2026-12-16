@@ -1,6 +1,6 @@
 {
   "name": "@reflag/node-sdk",
-  "version": "1.8.2",
+  "version": "2.0.2",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -18,7 +18,8 @@
     "dev": "vite",
     "start": "vite",
     "build": "tsc --project tsconfig.build.json",
-    "test": "vitest run",
+    "test": "yarn test:types && vitest run",
+    "test:types": "tsc --project tsconfig.type-tests.json && tsc --project tsconfig.type-tests-augmented.json",
     "test:watch": "vitest",
     "test:ci": "yarn test --reporter=default --reporter=junit --outputFile=junit.xml",
     "coverage": "yarn test --coverage",
@@ -34,19 +35,19 @@
     "@aws-sdk/client-s3": "^3.888.0",
     "@googleapis/storage": "21.2.0",
     "@redis/client": "^5.11.0",
-    "@reflag/flag-evaluation": "1.1.2"
+    "@reflag/flag-evaluation": "2.0.1"
   },
   "devDependencies": {
     "@babel/core": "~7.29.6",
     "@reflag/tsconfig": "~0.0.2",
     "@types/node": "^22.12.0",
-    "@vitest/coverage-v8": "4.1.11",
+    "@vitest/coverage-v8": "4.1.12",
     "c8": "~10.1.0",
     "flush-promises": "~1.0.2",
     "ts-node": "~10.9.2",
     "typescript": "^5.7.3",
     "vite": "~6.4.2",
-    "vite-plugin-dts": "~3.9.1",
-    "vitest": "~4.1.11"
+    "vite-plugin-dts": "^4.5.4",
+    "vitest": "~4.1.12"
   }
 }

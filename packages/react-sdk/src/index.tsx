@@ -4,6 +4,7 @@ import { deepEqual } from "fast-equals";
 import React, {
   createContext,
   ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -21,7 +22,10 @@ import {
   InitOptions,
   Logger,
   OptInFlag as BrowserOptInFlag,
-  RawFlag,
+  FlagDefaultFor,
+  FlagDefaultValue,
+  FlagValue,
+  FlagValueFromDefault,
   RawFlags as BrowserRawFlags,
   ReflagClient,
   ReflagContext,
@@ -48,97 +52,23 @@ export type {
   UserContext,
 };
 
-export type EmptyFlagRemoteConfig = { key: undefined; payload: undefined };
+export type { FlagDefaultValue, FlagValue, FlagValueFromDefault };
 
-export type FlagType = {
-  config?: {
-    payload: any;
-  };
-};
-
-/**
- * A remotely managed configuration value for a feature.
- */
-export type FlagRemoteConfig =
-  | {
-      /**
-       * The key of the matched configuration value.
-       */
-      key: string;
-
-      /**
-       * The optional user-supplied payload data.
-       */
-      payload: any;
-    }
-  | EmptyFlagRemoteConfig;
-
-/**
- * Describes a feature
- */
-export interface Flag<
-  TConfig extends FlagType["config"] = EmptyFlagRemoteConfig,
-> {
-  /**
-   * The key of the feature.
-   */
-  key: string;
-
-  /**
-   * If the feature is enabled.
-   */
-  isEnabled: boolean;
-
-  /**
-   * If the feature is loading.
-   */
-  isLoading: boolean;
-
-  /*
-   * Optional user-defined configuration.
-   */
-  config:
-    | ({
-        key: string;
-      } & TConfig)
-    | EmptyFlagRemoteConfig;
-
-  /**
-   * Track feature usage in Reflag.
-   */
-  track(): Promise<Response | undefined> | undefined;
-  /**
-   * Request feedback from the user.
-   */
-  requestFeedback: (opts: RequestFeedbackOptions) => void;
-}
-
+/** Optional key/value registration; singular reads infer their type from defaults. */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface Flags {}
-
-/**
- * Describes a collection of evaluated feature.
- *
- * @remarks
- * This types falls back to a generic Record<string, Flag> if the Flags interface
- * has not been extended.
- *
- */
+export type FlagKey = keyof Flags extends never
+  ? string
+  : Extract<keyof Flags, string>;
 export type TypedFlags = keyof Flags extends never
-  ? Record<string, Flag>
-  : {
-      [TypedFlagKey in keyof Flags]: Flags[TypedFlagKey] extends FlagType
-        ? Flag<Flags[TypedFlagKey]["config"]>
-        : Flag;
-    };
-
-export type FlagKey = keyof TypedFlags;
+  ? Record<string, FlagValue | undefined>
+  : { [Key in keyof Flags]: Flags[Key] | undefined };
 
 /**
  * An opt-in-enabled flag for the generated React SDK flag definitions.
  *
- * Includes all fields from {@link BrowserOptInFlag}: `name`, `description`,
- * `isEnabled`, `userOptedIn`, `companyOptedIn`, and `isOptedIn`.
+ * Includes all fields from {@link @reflag/browser-sdk!OptInFlag}: `name`, `description`,
+ * `value`, `userOptedIn`, `companyOptedIn`, and `isOptedIn`.
  * Only `key` is narrowed to the generated {@link FlagKey} type.
  */
 export type OptInFlag = Omit<BrowserOptInFlag, "key"> & {
@@ -148,11 +78,9 @@ export type OptInFlag = Omit<BrowserOptInFlag, "key"> & {
 /**
  * Describes a collection of evaluated raw flags.
  */
-export type RawFlags = Record<FlagKey, RawFlag>;
+export type RawFlags = BrowserRawFlags;
 
-export type BootstrappedFlags = BrowserBootstrappedState & {
-  flags: BrowserRawFlags;
-};
+export type BootstrappedFlags = BrowserBootstrappedState;
 
 const SDK_VERSION = `react-sdk/${version}`;
 
@@ -177,9 +105,8 @@ export type ReflagPropsBase = {
   initialLoading?: boolean;
 
   /**
-   * Set to `true` to make `useFlag` and `useOptInFlags` suspend while their
-   * required flag data is loading. Components that call either hook must be
-   * wrapped in a React `<Suspense>` boundary.
+   * Set to `true` to make `useOptInFlags` suspend while its metadata loads.
+   * Use `useFlagSuspense` for suspending direct-value reads.
    */
   suspense?: boolean;
 
@@ -668,14 +595,6 @@ export type RequestFeedbackOptions = Omit<
   "flagKey" | "featureId"
 >;
 
-export type UseFlagOptions = {
-  /**
-   * Override the provider suspense setting for this `useFlag` call.
-   * When true, `useFlag` throws a promise while flags are loading.
-   */
-  suspense?: boolean;
-};
-
 export type UseOptInFlagsOptions = {
   /**
    * Override the provider suspense setting for this `useOptInFlags` call.
@@ -694,131 +613,154 @@ export type UseOptInFlagsResult = {
    * Whether a bootstrapped provider is fetching opt-in metadata.
    */
   isLoading: boolean;
+
+  /**
+   * Sets whether the current user or company has opted into a flag.
+   *
+   * Check the returned Response's `ok` property and catch promise rejections.
+   * HTTP failures return a non-OK Response; offline mode, invalid arguments, or
+   * missing scoped context return undefined. Confirmation failures can reject
+   * after the membership changed remotely. See {@link @reflag/browser-sdk!ReflagClient.setOptIn}.
+   */
+  setOptIn: (
+    key: FlagKey,
+    options: SetOptInOptions,
+  ) => Promise<Response | undefined>;
 };
 
-/**
- * @deprecated use `useFlag` instead
- */
-export function useFeature<TKey extends FlagKey>(
-  key: TKey,
-  options?: UseFlagOptions,
-) {
-  return useFlag(key, options);
+/** Boolean-first, non-suspending reads. Supply a positional default for JSON values. */
+export function useFlag(key: FlagKey, defaultValue?: undefined): boolean;
+export function useFlag<
+  Key extends FlagKey,
+  Default extends FlagDefaultFor<Flags, Key>,
+>(key: Key, defaultValue: Default): FlagValueFromDefault<Default>;
+export function useFlag<Default extends FlagDefaultValue | object>(
+  key: keyof Flags extends never ? string : never,
+  defaultValue: Default,
+): FlagValueFromDefault<Default>;
+export function useFlag(
+  key: FlagKey,
+  defaultValue: FlagDefaultValue = false,
+): FlagValue {
+  return useFlagValue(key, defaultValue, false);
 }
 
-/**
- * Returns the state of a given feature for the current context, e.g.
- *
- * ```ts
- * function HuddleButton() {
- *   const {isEnabled, config: { payload }, track} = useFlag("huddle");
- *   if (isEnabled) {
- *    return <button onClick={() => track()}>{payload?.buttonTitle ?? "Start Huddle"}</button>;
- * }
- * ```
- */
-export function useFlag<TKey extends FlagKey>(
-  key: TKey,
-  options: UseFlagOptions = {},
-): TypedFlags[TKey] {
-  const context = useSafeContext();
-  const { client, isLoading } = context;
-  const readSnapshot = () => ({
-    client,
-    key,
-    flag: client.getFlags()[key] as RawFlag | undefined,
-    checkedFlag: client.getFlag(key),
-  });
-  const [snapshot, setSnapshot] = useState(readSnapshot);
+/** Wait for initialization, then read once. Missing flags use the default, not an endless suspension. */
+export function useFlagSuspense(
+  key: FlagKey,
+  defaultValue?: undefined,
+): boolean;
+export function useFlagSuspense<
+  Key extends FlagKey,
+  Default extends FlagDefaultFor<Flags, Key>,
+>(key: Key, defaultValue: Default): FlagValueFromDefault<Default>;
+export function useFlagSuspense<Default extends FlagDefaultValue | object>(
+  key: keyof Flags extends never ? string : never,
+  defaultValue: Default,
+): FlagValueFromDefault<Default>;
+export function useFlagSuspense(
+  key: FlagKey,
+  defaultValue: FlagDefaultValue = false,
+): FlagValue {
+  return useFlagValue(key, defaultValue, true);
+}
+
+// React 17 (including React Native) has no useSyncExternalStore. Subscribe
+// after commit and check again to catch updates since render.
+function useLegacyFlagStore(
+  subscribe: (notify: () => void) => () => void,
+  getSnapshot: () => unknown,
+) {
+  const snapshot = getSnapshot();
+  const [, update] = useState(0);
   useIsomorphicLayoutEffect(() => {
-    let current = snapshot;
-    const updateFlag = () => {
-      const flag = client.getFlags()[key];
-      if (
-        current.client !== client ||
-        current.key !== key ||
-        current.flag !== flag
-      ) {
-        current = readSnapshot();
-        setSnapshot(current);
-      }
+    const check = () => {
+      if (getSnapshot() !== snapshot) update((revision) => revision + 1);
     };
-    const unsubscribe = client.on("flagUpdated", (event) => {
-      if (event.key === key) updateFlag();
-    });
-    // Subscribe before catching updates since render, including client/key changes.
-    updateFlag();
+    const unsubscribe = subscribe(check);
+    check();
     return unsubscribe;
-  }, [client, key]);
-  const { flag, checkedFlag } =
-    snapshot.client === client && snapshot.key === key
-      ? snapshot
-      : readSnapshot();
-  const isEnabled = flag?.isEnabledOverride ?? flag?.isEnabled ?? false;
-  const config = useMemo(
-    () =>
-      flag?.config
-        ? { key: flag.config.key, payload: flag.config.payload }
-        : { key: undefined, payload: undefined },
-    [flag],
-  );
+  }, [getSnapshot, snapshot, subscribe]);
+}
 
-  const track = () => client.track(key);
-  const requestFeedback = (opts: RequestFeedbackOptions) =>
-    client.requestFeedback({ ...opts, flagKey: key });
+const useFlagStore = React.useSyncExternalStore ?? useLegacyFlagStore;
 
-  if (
-    isLoading &&
-    isClientLoading(client) &&
-    (options.suspense ?? context.suspense)
-  ) {
-    throw context.getLoadingPromise();
-  }
-
-  if (isLoading) {
+function createFlagStore(client: ReflagClient, key: FlagKey) {
+  if (client.getFlagValueToken) {
     return {
-      key,
-      isLoading,
-      isEnabled: false,
-      config: {
-        key: undefined,
-        payload: undefined,
-      } as TypedFlags[TKey]["config"],
-      track,
-      requestFeedback,
+      subscribe: (notify: () => void) =>
+        client.on("flagUpdated", (event) => {
+          if (event.key === key) notify();
+        }),
+      getSnapshot: () => client.getFlagValueToken(key),
     };
   }
 
+  // ReflagClientProvider can receive a v2 client from before flagUpdated.
+  // Its only check-free read returns a fresh copy of the full results.
+  let snapshot: RawFlags[string] | undefined;
   return {
-    key,
-    isLoading,
-    track,
-    requestFeedback,
-    get isEnabled() {
-      const latest = client.getFlags()[key];
-      const latestEnabled =
-        latest?.isEnabledOverride ?? latest?.isEnabled ?? false;
-      // Use fresh metadata only when it describes the rendered value. A newer
-      // value may still be waiting for React to commit its snapshot.
-      const flagForCheck =
-        latestEnabled === isEnabled ? client.getFlag(key) : checkedFlag;
-      void flagForCheck.isEnabled;
-      return isEnabled;
-    },
-    get config() {
-      const latest = client.getFlags()[key]?.config;
-      const flagForCheck =
-        latest?.key === config.key && deepEqual(latest?.payload, config.payload)
-          ? client.getFlag(key)
-          : checkedFlag;
-      void flagForCheck.config;
-      return config as TypedFlags[TKey]["config"];
+    subscribe: (notify: () => void) => client.on("flagsUpdated", notify),
+    getSnapshot: () => {
+      const flags = client.getFlagResults();
+      const flag = Object.prototype.hasOwnProperty.call(flags, key)
+        ? flags[key]
+        : undefined;
+      if (!snapshot || !flag || !deepEqual(snapshot.value, flag.value))
+        snapshot = flag;
+      return snapshot;
     },
   };
 }
 
+function useFlagValue(
+  key: FlagKey,
+  defaultValue: FlagDefaultValue,
+  suspend: boolean,
+): FlagValue {
+  const context = useSafeContext();
+  const { client } = context;
+  const { subscribe, getSnapshot } = useMemo(
+    () => createFlagStore(client, key),
+    [client, key],
+  );
+  // React can recheck the snapshot between render and subscription without
+  // recording a check. Only a render reads the current value and selection.
+  useFlagStore(subscribe, getSnapshot, getSnapshot);
+  const resolvedValue = useRef<
+    | {
+        client: ReflagClient;
+        key: FlagKey;
+        value: FlagValue;
+      }
+    | undefined
+  >(undefined);
+  if (
+    suspend &&
+    isClientLoading(client) &&
+    (!client.getConfig().bootstrapped || context.isLoading)
+  ) {
+    throw context.getLoadingPromise();
+  }
+  // Always perform the read for check tracking, even when its value is unchanged.
+  const currentValue = client.getFlag(key, defaultValue);
+  const previous = resolvedValue.current;
+  const value =
+    previous?.client === client &&
+    previous.key === key &&
+    deepEqual(previous.value, currentValue)
+      ? previous.value
+      : currentValue;
+  // Only committed renders replace the cache; abandoned renders must not affect it.
+  useIsomorphicLayoutEffect(() => {
+    resolvedValue.current = { client, key, value };
+  }, [client, key, value]);
+  return value;
+}
+
 /**
- * Returns opt-in-enabled flags and their loading state for the current context.
+ * Returns opt-in-enabled flags, their loading state, and a `setOptIn` function
+ * for the current context.
  *
  * The loading state is only used with `ReflagBootstrappedProvider` while
  * opt-in metadata is fetched on demand. Regular providers load opt-in metadata
@@ -836,7 +778,6 @@ export function useOptInFlags(
   const { client } = context;
   const getOptInFlags = () => client.getOptInFlags() as OptInFlag[];
   const [flags, setFlags] = useState(getOptInFlags);
-  const isBootstrapped = client.getConfig().bootstrapped;
   const [isOptInFlagsLoading, setIsOptInFlagsLoading] = useState(() =>
     client.getIsLoadingOptInFlags(),
   );
@@ -855,26 +796,34 @@ export function useOptInFlags(
     setIsOptInFlagsLoading(client.getIsLoadingOptInFlags());
   }, [client]);
 
+  const setOptIn = useCallback(
+    (key: FlagKey, optInOptions: SetOptInOptions) =>
+      client.setOptIn(String(key), optInOptions),
+    [client],
+  );
+
   const suspense = options.suspense ?? context.suspense;
   if (suspense && context.isLoading && isClientLoading(client)) {
     throw context.getLoadingPromise();
   }
 
-  const isLoading = isBootstrapped && isOptInFlagsLoading;
+  const isLoading = context.isLoading || isOptInFlagsLoading;
   if (suspense && isLoading) {
     throw getOptInFlagsLoadingPromise(client);
   }
 
-  return { flags, isLoading };
+  return { flags, isLoading, setOptIn };
 }
 
 /**
  * Returns a function to set whether the current user or company has opted into a flag.
  *
+ * @deprecated Use the `setOptIn` function returned by {@link useOptInFlags}.
+ *
  * Check the returned Response's `ok` property and catch promise rejections.
  * HTTP failures return a non-OK Response; offline mode, invalid arguments, or
  * missing scoped context return undefined. Confirmation failures can reject
- * after the membership changed remotely. See {@link ReflagClient.setOptIn}.
+ * after the membership changed remotely. See {@link @reflag/browser-sdk!ReflagClient.setOptIn}.
  */
 export function useSetOptIn() {
   const client = useClient();
@@ -1060,8 +1009,8 @@ export function useClient() {
  * ```ts
  * import { useOnEvent } from '@reflag/react-sdk';
  *
- * useOnEvent("flagsUpdated", () => {
- *   console.log("flags updated");
+ * useOnEvent("flagUpdated", ({ key, flag }) => {
+ *   console.log(key, flag?.value);
  * });
  * ```
  *

@@ -12,8 +12,8 @@ export interface HookArgs {
   flagsUpdated: RawFlags;
   /**
    * Initial values are published during initialization, including bootstrapped flags.
-   * Subsequent events mean an effective enabled/config value or flag presence changed.
-   * Targeting versions, diagnostics and opt-in metadata do not trigger this event.
+   * Subsequent events report changes to the effective JSON value or flag presence.
+   * Use `flagsUpdated` for changes to selection, diagnostics or opt-in metadata.
    */
   flagUpdated: FlagUpdatedEvent;
   optInFlagsLoadingUpdated: boolean;
@@ -61,6 +61,10 @@ export class HooksManager {
 
   private _adjustEvent(event: keyof HookArgs) {
     return event === "featuresUpdated" ? "flagsUpdated" : event;
+  }
+
+  hasListeners(event: keyof HookArgs) {
+    return this.hooks[this._adjustEvent(event)].length > 0;
   }
 
   addHook<THookType extends keyof HookArgs>(

@@ -1,6 +1,6 @@
 {
   "name": "@reflag/openfeature-node-provider",
-  "version": "1.2.7",
+  "version": "2.0.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -14,7 +14,8 @@
   "exports": {
     ".": {
       "types": "./dist/types/index.d.ts",
-      "require": "./dist/index.js"
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
     }
   },
   "publishConfig": {
@@ -36,7 +37,7 @@
     "fmt:fix": "oxfmt --write ."
   },
   "dependencies": {
-    "@reflag/node-sdk": "1.8.2"
+    "@reflag/node-sdk": "^2.0.0"
   },
   "devDependencies": {
     "@babel/core": "~7.29.6",
@@ -48,8 +49,8 @@
     "ts-node": "~10.9.2",
     "typescript": "^5.7.3",
     "vite": "~6.4.2",
-    "vite-plugin-dts": "~3.9.1",
-    "vitest": "~4.1.11"
+    "vite-plugin-dts": "^4.5.4",
+    "vitest": "~4.1.12"
   },
   "peerDependencies": {
     "@openfeature/server-sdk": ">=1.16.1"

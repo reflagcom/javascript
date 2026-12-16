@@ -79,10 +79,10 @@ app.post("/todos", async (req, res) => {
 
   // Check if the user has the "create-todos" feature enabled.
   if (isEnabled) {
-    // Get the configuration for the "create-todos" feature.
-    // We expect the configuration to be a JSON object with a `maxLength` property.
+    // Read the settings from the "todo-settings" multivariate flag.
+    // Each variant's value is a JSON object with a `maxLength` property.
     const config = await ofClient.getObjectValue<CreateTodosConfig>(
-      "create-todos",
+      "todo-settings",
       { maxLength: 100 },
       res.locals.context,
     );

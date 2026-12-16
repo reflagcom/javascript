@@ -1,6 +1,6 @@
 {
   "name": "@reflag/management-sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Reflag Management SDK",
   "license": "MIT",
   "repository": {
@@ -16,7 +16,8 @@
     "access": "public"
   },
   "scripts": {
-    "generate": "rm -rf src/generated && npx @openapitools/openapi-generator-cli generate -c openapi-generator.config.yaml && node ./scripts/strip-openapi-doc-tags.mjs",
+    "update-spec": "node ./scripts/update-spec.mjs",
+    "generate": "rm -rf src/generated && node ./scripts/prepare-spec.mjs && npx @openapitools/openapi-generator-cli generate -c openapi-generator.config.yaml && node ./scripts/strip-openapi-doc-tags.mjs",
     "build": "yarn generate && tsc --project tsconfig.build.json",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
@@ -30,11 +31,11 @@
     "fmt:fix": "oxfmt --write ."
   },
   "devDependencies": {
-    "@openapitools/openapi-generator-cli": "^2.13.5",
+    "@openapitools/openapi-generator-cli": "^2.42.0",
     "@reflag/tsconfig": "~0.0.2",
     "@types/node": "^22.12.0",
-    "@vitest/coverage-v8": "4.1.11",
+    "@vitest/coverage-v8": "4.1.12",
     "typescript": "^5.7.3",
-    "vitest": "~4.1.11"
+    "vitest": "~4.1.12"
   }
 }

@@ -1,8 +1,8 @@
 export function getCursorRules() {
   return `
 ---
-description: Guidelines for implementing flagging using Reflag feature management service
-globs: "**/*.ts, **/*.tsx, **/*.js, **/*.jsx"
+description: Guidelines for reading Reflag flags with SDK v2
+globs: "**/*.ts, **/*.tsx, **/*.js, **/*.jsx, **/*.vue"
 ---
 
 ${rules}
@@ -14,289 +14,78 @@ export function getCopilotInstructions() {
 }
 
 const rules = /* markdown */ `
-# Reflag Flag Management Service for LLMs
+# Reflag SDK v2
 
-Reflag is a comprehensive feature management service offering flags, user feedback collection, adoption tracking, and remote configuration for your applications across various JavaScript frameworks, particularly React, Next.js, Node.js, vanilla browser, CLI, and OpenFeature environments. Follow these best practices for flagging.
+These instructions apply to the Node.js, Browser, React, Vue and React Native SDKs, version 2.
 
-## Follow Official Documentation
+## Reading flags
 
-- Refer to [Reflag's official documentation](mdc:https:/docs.reflag.com) for implementation details.
-- Adhere to Reflag's recommended patterns for each framework.
+- A flag read returns the flag's value. There's no flag object: don't use .isEnabled, .config, .payload, .track() or feedback methods on the result. In Vue, .value is the normal ref API.
+- Without a default, a read expects a Boolean and returns false when the flag is missing or not a Boolean.
+- For other values, pass a default after the key, such as useFlag("huddle-settings", { tokens: 128, model: "quick" }). The default sets the expected JSON type and is returned while flags load, when the flag has no value, or when the value has a different JSON type.
+- Pass null as the default to accept any JSON value, then check its type before using it.
+- Use the value as returned. Don't replace false, 0, empty strings or null with your default using truthiness checks such as value || fallback.
+- Defaults must be plain JSON: no functions, Dates, undefined or circular references.
+- The SDK checks only the top-level JSON type. It doesn't check object fields or fill in missing fields from your default, so validate nested values yourself when it matters.
+- There's no fallbackFlags option. To choose the value used when flags can't be fetched, pass it as the read's default.
 
-## Reflag SDK Usage
+## Generated types
 
-- Configure \`ReflagProvider\` or \`ReflagClient\` properly at application entry points.
-- Leverage Reflag CLI for generating type-safe feature definitions.
-- Write clean, type-safe code when applying Reflag flags.
-- Follow established patterns in the project.
+After configuring the project, run reflag flags types to generate declarations from your flags. Regenerate them when flags change. Declarations are checked at compile time only.
 
-## Flag Implementation
-
-- Create reusable hooks and utilities for consistent feature management.
-- Write clear comments for usage and checks of a flag.
-- Properly handle feature loading states to prevent UI flashing.
-- Implement proper error fallbacks when flag services are unavailable.
-
-## Flag Targeting
-
-- Use release stages to manage feature rollout (for example, development, staging, production).
-- Use targeting modes effectively:
-  - \`none\`: Flag is disabled for all targets.
-  - \`some\`: Flag is enabled only for specified targets.
-  - \`everyone\`: Flag is enabled for all targets.
-- Target features to specific users, companies, or segments.
-
-## Analytics and Feedback
-
-- Track feature usage with Reflag analytics.
-- Collect user feedback on features.
-- Monitor feature adoption and health.
-
-## Common Concepts
-
-### Targeting Rules
-
-Targeting rules are entities used in Reflag to describe the target audience of a given feature. The target audience refers to the users who can interact with the feature within your application. Additionally, each targeting rule contains a value that is used for the target audience.
-
-### Flag Stages
-
-Release stages in Reflag allow setting up app-wide feature access targeting rules. Each release stage defines targeting rules for each available environment. Later, during the development of new features, you can apply all those rules automatically by selecting an available release stage.
-
-Release stages are useful tools when a standard release workflow is used in your organization.
-
-Predefined stages:
-
-- In development
-- Internal
-- Beta
-- General Availability
-
-### Segments
-
-A segment entity in Reflag is a dynamic collection of companies. Segments' dynamic nature results from the fact that they use filters to evaluate which companies are included in them.
-
-#### Segment filters can be constructed using any combination of the following rules:
-
-- company attributes
-- user feature access
-- feature metrics
-- other segments
-
-### Integrations
-
-Connect Reflag with your existing tools:
-
-- Linear
-- Datadog
-- Segment
-- PostHog
-- Amplitude
-- Mixpanel
-- AWS S3
-- Slack
-
-## React SDK Implementation
-
-### Installation
-
-\`\`\`bash
-npm i @reflag/react-sdk
-\`\`\`
-
-### Key Features
-
-- Flag toggling with fine-grained targeting
-- User feedback collection
-- Flag usage tracking
-- Remote configuration
-- Type-safe feature management
-
-### Basic Setup
-
-1. Add the \`ReflagProvider\` to wrap your application:
-
-\`\`\`jsx
-import { ReflagProvider } from "@reflag/react-sdk";
-
-<ReflagProvider
-  publishableKey="{YOUR_PUBLISHABLE_KEY}"
-  company={{ id: "acme_inc", plan: "pro" }}
-  user={{ id: "john_doe" }}
->
-  <YourApp />
-</ReflagProvider>;
-\`\`\`
-
-1. Create a feature and generate type-safe definitions:
-
-\`\`\`bash
-npm i --save-dev @reflag/cli
-npx reflag new "Flag name"
-\`\`\`
+Example generated shape:
 
 \`\`\`typescript
-// DO NOT EDIT THIS FILE. IT IS GENERATED BY THE BUCKET CLI AND WILL BE OVERWRITTEN.
-// eslint-disable
-// prettier-ignore
 import "@reflag/react-sdk";
-
 declare module "@reflag/react-sdk" {
-  export interface Flags {
-    "flag-key": {
-      config: {
-        payload: {
-          tokens: number;
-        };
-      };
-    };
+  interface Flags {
+    huddles: boolean;
+    "huddle-settings": { tokens: number; model: string };
   }
 }
 \`\`\`
 
-1. Use features in your components:
+## React
 
-\`\`\`jsx
+Wrap the app in ReflagProvider with the publishable key and the user and company context. Never put a secret key in browser code.
+
+\`\`\`tsx
 import { useFlag } from "@reflag/react-sdk";
 
-function StartHuddleButton() {
-  const {
-    isLoading, // true while features are being loaded
-    isEnabled, // boolean indicating if the feature is enabled
-    config: {
-      // feature configuration
-      key, // string identifier for the config variant
-      payload, // type-safe configuration object
-    },
-    track, // function to track feature usage
-    requestFeedback, // function to request feedback for this feature
-  } = useFlag("huddle");
-
-  if (isLoading) {
-    return <Loading />;
-  }
-
-  if (!isEnabled) {
-    return null;
-  }
-
-  return (
-    <>
-      <button onClick={track}>Start huddle!</button>
-      <button
-        onClick={(e) =>
-          requestFeedback({
-            title: payload?.question ?? "How do you like the Huddles feature?",
-            position: {
-              type: "POPOVER",
-              anchor: e.currentTarget as HTMLElement,
-            },
-          })
-        }
-      >
-        Give feedback!
-      </button>
-    </>
-  );
+function HuddleButton() {
+  const enabled = useFlag("huddles");
+  const settings = useFlag("huddle-settings", { tokens: 128, model: "quick" });
+  if (!enabled) return null;
+  return <button>{settings.model}: {settings.tokens} tokens</button>;
 }
 \`\`\`
 
-### Core React Hooks
+useFlag never suspends. Use useFlagSuspense inside a Suspense boundary to wait for flags. Use useTrack and useSendFeedback for tracking and feedback.
 
-- \`useFlag()\` - Access feature status, config, and tracking
-- \`useTrack()\` - Send custom events to Reflag
-- \`useRequestFeedback()\` - Open feedback dialog for a feature
-- \`useSendFeedback()\` - Programmatically send feedback
-- \`useUpdateUser()\` / \`useUpdateCompany()\` - Update user/company data
-- \`useUpdateOtherContext()\` - Update session-only context data
-- \`useClient()\` - Access the underlying Reflag client
+## Node.js
 
-## Node.js SDK Implementation
+Initialize the client, then pass the context with each read or bind a client to it. The default is the third argument to client.getFlag and the second argument to a bound client's getFlag.
 
-### Installation
-
-\`\`\`bash
-npm i @reflag/node-sdk
-\`\`\`
-
-### Key Features
-
-- Server-side flag evaluation
-- User and company context management
-- Flexible integration options
-- Event tracking
-
-### Basic Setup
-
-\`\`\`javascript
+\`\`\`typescript
 import { ReflagClient } from "@reflag/node-sdk";
 
-const client = new ReflagClient({
-  secretKey: process.env.REFLAG_SECRET_KEY,
-});
-
-// Check if a feature is enabled
-const isEnabled = await client.isEnabled("flag-key", {
-  user: { id: "user_123", role: "admin" },
-  company: { id: "company_456", plan: "enterprise" },
-});
+const client = new ReflagClient({ secretKey: process.env.REFLAG_SECRET_KEY! });
+await client.initialize();
+const context = { user: { id: "user_123" }, company: { id: "company_456" } };
+const enabled = client.getFlag(context, "huddles");
+const bound = client.bindClient(context);
+const settings = bound.getFlag("huddle-settings", { tokens: 128, model: "quick" });
 \`\`\`
 
-### Context Management
+Use getFlagRemote to evaluate on Reflag's servers instead. getFlags returns every flag's value, and missing flags are undefined, so prefer getFlag with a default for individual flags.
 
-\`\`\`javascript
-// Set user and company context
-await client.setContext({
-  user: {
-    id: "user_123",
-    email: "user@example.com",
-    role: "admin",
-  },
-  company: {
-    id: "company_456",
-    name: "Acme Inc",
-    plan: "enterprise",
-  },
-});
+## Vue and Browser
 
-// Check feature after setting context
-const isEnabled = await client.isEnabled("flag-key");
-\`\`\`
+Vue's useFlag takes the same defaults and returns a ref; read settings.value.model for an object flag. The Browser SDK's client.getFlag(key, defaultValue) returns the value itself.
 
-### Flag Configuration
+## Further resources
 
-\`\`\`javascript
-// Get feature configuration
-const config = await client.getConfig("flag-key", {
-  user: { id: "user_123" },
-  company: { id: "company_456" },
-});
-
-// Use the configuration
-console.log(config.payload.maxDuration);
-\`\`\`
-
-### Event Tracking
-
-\`\`\`javascript
-// Track feature usage
-await client.track("flag-key", {
-  user: { id: "user_123" },
-  company: { id: "company_456" },
-  metadata: { action: "completed" },
-});
-
-// Track custom events
-await client.trackEvent("custom-event", {
-  user: { id: "user_123" },
-  company: { id: "company_456" },
-  metadata: { value: 42 },
-});
-\`\`\`
-
-## Further Resources
-
-- [Official Documentation](mdc:https:/docs.reflag.com)
-- [Docs llms.txt](mdc:https:/docs.reflag.com/llms.txt)
-- [GitHub Repository](mdc:https:/github.com/reflagcom/javascript)
-- [Example React App](mdc:https:/github.com/reflagcom/javascript/tree/main/packages/react-sdk/dev)
+- [Documentation](https://docs.reflag.com)
+- [Repository](https://github.com/reflagcom/javascript)
+- Prefer the installed package's README and type declarations for the exact SDK version in use.
 `.trim();

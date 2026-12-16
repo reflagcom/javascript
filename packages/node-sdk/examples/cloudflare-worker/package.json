@@ -7,12 +7,20 @@
     "dev": "wrangler dev",
     "start": "wrangler dev",
     "test": "vitest",
+    "test:ci": "vitest run",
+    "build": "tsc --noEmit && wrangler deploy --dry-run --outdir dist",
     "cf-typegen": "wrangler types"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "^0.8.19",
+    "@cloudflare/vitest-plugin": "^1.6.0",
     "typescript": "^5.5.2",
-    "vitest": "~3.2.6",
-    "wrangler": "^4.59.1"
-  }
+    "vitest": "~4.1.12",
+    "wrangler": "^4.158.0"
+  },
+  "resolutions": {
+    "glob@npm:^10.2.2": "npm:14.0.6",
+    "tar@npm:^7.4.3": "npm:8.1.5",
+    "ws@npm:8.21.0": "npm:8.23.1"
+  },
+  "packageManager": "yarn@4.10.3"
 }

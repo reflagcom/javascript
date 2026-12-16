@@ -20,11 +20,11 @@ export {
 } from "./hooks";
 export type {
   BootstrappedFlags,
-  EmptyFlagRemoteConfig,
-  Flag,
+  FlagValue,
+  FlagDefaultValue,
+  FlagValueFromDefault,
   FlagKey,
   Flags,
-  FlagType,
   OptInFlag,
   ReflagBaseProps,
   ReflagBootstrappedProps,
@@ -38,6 +38,7 @@ export type {
 export type {
   CheckEvent,
   CompanyContext,
+  FlagUpdatedEvent,
   SetOptInOptions,
   TrackEvent,
   UserContext,

@@ -13,6 +13,14 @@
  */
 
 import { mapValues } from '../runtime';
+import type { FlagType } from './FlagType';
+import {
+    FlagTypeFromJSON,
+    FlagTypeFromJSONTyped,
+    FlagTypeToJSON,
+    FlagTypeToJSONTyped,
+} from './FlagType';
+
 /**
  * 
  * @interface CreateFlagRequest
@@ -23,6 +31,11 @@ export interface CreateFlagRequest {
      * @type {string}
      */
     key: string;
+    /**
+     * Type of the flag
+     * @type {FlagType}
+     */
+    flagType?: FlagType;
     /**
      * Name of the flag
      * @type {string}
@@ -55,6 +68,8 @@ export interface CreateFlagRequest {
     secret?: boolean;
 }
 
+
+
 /**
  * Check if a given object implements the CreateFlagRequest interface.
  */
@@ -75,6 +90,7 @@ export function CreateFlagRequestFromJSONTyped(json: any, ignoreDiscriminator: b
     return {
         
         'key': json['key'],
+        'flagType': json['flagType'] == null ? undefined : FlagTypeFromJSON(json['flagType']),
         'name': json['name'],
         'description': json['description'] == null ? undefined : json['description'],
         'stageId': json['stageId'] == null ? undefined : json['stageId'],
@@ -96,6 +112,7 @@ export function CreateFlagRequestToJSONTyped(value?: CreateFlagRequest | null, i
     return {
         
         'key': value['key'],
+        'flagType': FlagTypeToJSON(value['flagType']),
         'name': value['name'],
         'description': value['description'],
         'stageId': value['stageId'],

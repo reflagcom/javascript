@@ -1,6 +1,6 @@
 {
   "name": "@reflag/flag-evaluation",
-  "version": "1.1.2",
+  "version": "2.0.1",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -16,6 +16,7 @@
   },
   "scripts": {
     "build": "tsc --project tsconfig.build.json",
+    "prepack": "yarn build",
     "test": "vitest",
     "test:ci": "vitest --reporter=default --reporter=junit --outputFile=junit.xml",
     "lint": "oxlint .",
@@ -30,10 +31,13 @@
     "js-sha256": "0.11.0"
   },
   "devDependencies": {
+    "@reflag/flag-evaluation-v1": "npm:@reflag/flag-evaluation@1.1.2",
     "@reflag/tsconfig": "^0.0.2",
     "@types/node": "^22.12.0",
+    "@types/semver": "^7.7.0",
+    "semver": "^7.8.6",
     "ts-node": "^10.9.2",
     "typescript": "^5.7.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }
