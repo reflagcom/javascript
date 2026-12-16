@@ -910,6 +910,43 @@ describe("opt-in hooks", () => {
     });
   });
 
+  test("commits matching direct and opt-in values during a transition", async () => {
+    const initial = state();
+    const release = {
+      ...selected(false),
+      optInEnabled: true,
+      optIn: {
+        name: "Try",
+        description: null,
+        userOptedIn: false,
+        companyOptedIn: false,
+        isOptedIn: false,
+      },
+    };
+    initial.flags.release = release;
+    const client = create(initial);
+    await client.initialize();
+    const commits: [boolean, boolean, boolean][] = [];
+    renderHook(
+      () => {
+        const value = useFlag("release");
+        const { flags, isLoading } = useOptInFlags();
+        useLayoutEffect(() => {
+          commits.push([value, flags[0].value, isLoading]);
+        });
+      },
+      { wrapper: clientProvider(client) },
+    );
+    expect(commits.at(-1)).toEqual([false, false, false]);
+    commits.length = 0;
+    act(() => {
+      React.startTransition(() => {
+        client.updateFlags({ release: { ...release, value: true } });
+      });
+    });
+    expect(commits).toEqual([[true, true, false]]);
+  });
+
   test("updates opt-in membership while an override keeps the value unchanged", async () => {
     const optIn = {
       name: "Try",

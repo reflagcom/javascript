@@ -760,6 +760,38 @@ function useFlagValue(
   return value;
 }
 
+function createOptInStore(client: ReflagClient) {
+  // These reads request metadata and copy the results. Only refresh on raw
+  // updates or subscription, not on every React snapshot check.
+  const read = () => ({
+    flags: client.getOptInFlags() as OptInFlag[],
+    isLoading: client.getIsLoadingOptInFlags(),
+  });
+  let snapshot = read();
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(notify: () => void) {
+      const refresh = () => {
+        const next = read();
+        if (jsonValueEqual(snapshot, next)) return;
+        snapshot = next;
+        notify();
+      };
+      const offFlags = client.on("flagsUpdated", refresh);
+      const offLoading = client.on("optInFlagsLoadingUpdated", (isLoading) => {
+        if (isLoading === snapshot.isLoading) return;
+        snapshot = { ...snapshot, isLoading };
+        notify();
+      });
+      refresh(); // Catch updates between render and subscription.
+      return () => {
+        offFlags();
+        offLoading();
+      };
+    },
+  };
+}
+
 /**
  * Returns opt-in-enabled flags, their loading state, and a `setOptIn` function
  * for the current context.
@@ -778,25 +810,15 @@ export function useOptInFlags(
 ): UseOptInFlagsResult {
   const context = useSafeContext();
   const { client } = context;
-  const getOptInFlags = () => client.getOptInFlags() as OptInFlag[];
-  const [flags, setFlags] = useState(getOptInFlags);
-  const [isOptInFlagsLoading, setIsOptInFlagsLoading] = useState(() =>
-    client.getIsLoadingOptInFlags(),
+  const { subscribe, getSnapshot } = useMemo(
+    () => createOptInStore(client),
+    [client],
   );
-
-  useOnEvent(
-    "flagsUpdated",
-    () => {
-      setFlags(getOptInFlags());
-    },
-    client,
+  const { flags, isLoading: isOptInFlagsLoading } = useExternalStore(
+    subscribe,
+    getSnapshot,
+    getSnapshot,
   );
-  useOnEvent("optInFlagsLoadingUpdated", setIsOptInFlagsLoading, client);
-
-  useIsomorphicLayoutEffect(() => {
-    setFlags(getOptInFlags());
-    setIsOptInFlagsLoading(client.getIsLoadingOptInFlags());
-  }, [client]);
 
   const setOptIn = useCallback(
     (key: FlagKey, optInOptions: SetOptInOptions) =>

@@ -256,12 +256,13 @@ export class FlagsClient {
   private fetchedFlagStateVersion: number | undefined;
   private fetchedFlagsContextVersion = 0;
   private flagOverrides: FlagOverrides = {};
+  private pendingOverrideKeys?: Set<string> = new Set();
   private flags: RawFlags = {};
   private readonly flagValueTokens = new Map<string, object>();
   private readonly onFlagUpdated?: (event: FlagUpdatedEvent) => void;
   private readonly updatedListeners = new Set<(flags: RawFlags) => void>();
   private pendingFlagUpdates?: FlagUpdateBatch[];
-  private publishedDuringOverrideLoad?: Set<object>;
+  private publishedDuringInitialization?: Set<object>;
   private contextFetchVersion = 0;
   private optInMetadata: Record<string, RawFlagOptIn> = Object.create(null);
   private lastUpdatedOptInMetadata: Record<string, RawFlagOptIn> =
@@ -348,37 +349,30 @@ export class FlagsClient {
       // State listeners can set overrides synchronously, before storage starts.
       // Remember the published value identities, not just their keys.
       const published = new Set<object>();
-      this.publishedDuringOverrideLoad = published;
+      this.publishedDuringInitialization = published;
       onInitializing?.();
       const cachedOverrides = await this.getOverridesCache();
-      if (Object.keys(cachedOverrides).length > 0) {
-        this.flagOverrides = { ...cachedOverrides, ...this.flagOverrides };
-      }
+      // Local edits, including removals, win without overwriting unrelated keys.
+      const pending = this.pendingOverrideKeys;
+      this.pendingOverrideKeys = undefined;
+      if (pending) for (const key of pending) delete cachedOverrides[key];
+      this.flagOverrides = { ...cachedOverrides, ...this.flagOverrides };
+      if (pending?.size) void this.setOverridesCache(this.flagOverrides);
 
-      if (this.bootstrapped) {
-        // Bootstrap values are readable before initialization. Publish them once,
-        // after applying cached overrides, without inventing a raw-data update.
-        const rawChanged = this.updateFlags(false);
-        const initial = Object.entries(this.flags)
-          .filter(([key]) => !published.has(this.flagValueTokens.get(key)!))
-          .map(([key, flag]) => ({ key, flag }));
-        this.publishFlagUpdates({
-          changes: initial,
-          raw: rawChanged ? this.flags : undefined,
-        });
-      } else {
-        const requestContextVersion = this.contextFetchVersion;
-        const applied = this.applyFetchedFlagsResult(
-          await this.maybeFetchFlags(requestContextVersion),
-          true,
-          requestContextVersion,
-        );
-        // If a newer snapshot won the race, still apply cached overrides.
-        if (!applied) this.updateFlags();
+      if (!this.bootstrapped) {
+        const version = this.contextFetchVersion;
+        const result = await this.maybeFetchFlags(version);
+        if (
+          this.shouldApplyFetchedFlagsResult(result.flagStateVersion, version)
+        )
+          this.storeFetchedFlags(result.flags, result.flagStateVersion);
       }
+      // Bootstrap, preloaded contexts and existing overrides can all make a
+      // value readable before initialization. Include those in the same batch.
+      this.updateFlags(true, published);
       initializationSucceeded = true;
     } finally {
-      this.publishedDuringOverrideLoad = undefined;
+      this.publishedDuringInitialization = undefined;
       this.initializationComplete = true;
 
       if (this.optInFlagsRequested) {
@@ -555,6 +549,14 @@ export class FlagsClient {
     triggerEvent = true,
     flagStateVersion?: number,
   ) {
+    this.storeFetchedFlags(fetchedFlags, flagStateVersion);
+    this.updateFlags(triggerEvent);
+  }
+
+  private storeFetchedFlags(
+    fetchedFlags: BootstrappedState["flags"],
+    flagStateVersion?: number,
+  ) {
     const validated = parseAPIFlagsResponse(fetchedFlags, true);
     if (
       !validated ||
@@ -571,7 +573,6 @@ export class FlagsClient {
     this.optInMetadataFetchVersion++;
     this.setOptInMetadata(validated, flagStateVersion);
     this.warnMissingFlagContextFields(validated);
-    this.updateFlags(triggerEvent);
   }
 
   private shouldApplyFetchedFlagsResult(
@@ -645,14 +646,13 @@ export class FlagsClient {
     }
   }
 
-  updateFlags(triggerEvent = true) {
+  updateFlags(triggerEvent = true, initiallyPublished?: ReadonlySet<object>) {
     const updatedFlags = this.mergeFlags(this.fetchedFlags, this.flagOverrides);
     // Overrides hide fetched metadata, but opt-in subscribers still need updates.
-    if (
-      equalFlagData(this.flags, updatedFlags) &&
-      equalFlagData(this.lastUpdatedOptInMetadata, this.optInMetadata)
-    )
-      return false;
+    const rawChanged =
+      !equalFlagData(this.flags, updatedFlags) ||
+      !equalFlagData(this.lastUpdatedOptInMetadata, this.optInMetadata);
+    if (!rawChanged && !initiallyPublished) return;
     const previous = this.flags;
     this.flags = updatedFlags;
     this.lastUpdatedOptInMetadata = this.optInMetadata;
@@ -669,19 +669,28 @@ export class FlagsClient {
         flag &&
         Object.prototype.hasOwnProperty.call(previous, key) &&
         equalFlagData(previous[key].value, flag.value)
-      )
+      ) {
+        if (
+          initiallyPublished &&
+          !initiallyPublished.has(this.flagValueTokens.get(key)!)
+        )
+          changes.push({ key, flag });
         continue;
+      }
       if (flag) {
         const token = {};
         this.flagValueTokens.set(key, token);
-        if (triggerEvent) this.publishedDuringOverrideLoad?.add(token);
+        if (triggerEvent) this.publishedDuringInitialization?.add(token);
       } else {
         this.flagValueTokens.delete(key);
       }
       if (triggerEvent) changes.push({ key, flag });
     }
-    if (triggerEvent) this.publishFlagUpdates({ changes, raw: updatedFlags });
-    return true;
+    if (triggerEvent)
+      this.publishFlagUpdates({
+        changes,
+        raw: rawChanged ? updatedFlags : undefined,
+      });
   }
 
   setFlagOverride(key: string, value: FlagValue | undefined) {
@@ -697,8 +706,9 @@ export class FlagsClient {
         writable: true,
       });
     }
-    // TODO(next major): make this async and await storage persistence.
-    void this.setOverridesCache(this.flagOverrides);
+    // Do not replace the persisted map until its other entries are known.
+    if (this.pendingOverrideKeys) this.pendingOverrideKeys.add(key);
+    else void this.setOverridesCache(this.flagOverrides);
 
     this.updateFlags();
   }

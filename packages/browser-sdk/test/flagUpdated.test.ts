@@ -66,6 +66,38 @@ describe("flagUpdated", () => {
     },
   );
 
+  test("publishes flags fetched before initialization without a raw update", async () => {
+    const client = create();
+    await client.setContext({ user: { id: "bob" } });
+    expect(client.getFlagResults()).toEqual(flagsResult);
+    const updated = vi.fn();
+    const raw = vi.fn();
+    client.on("flagUpdated", updated);
+    client.on("flagsUpdated", raw);
+    await client.initialize();
+    expect(updated.mock.calls).toEqual([
+      [{ key: "flagA", flag: flagsResult.flagA }],
+      [{ key: "flagB", flag: flagsResult.flagB }],
+    ]);
+    expect(raw).not.toHaveBeenCalled();
+  });
+
+  test("includes an existing override in the initial batch before the raw event", async () => {
+    const client = create();
+    client.setFlagOverride("flagA", false);
+    const events: unknown[] = [];
+    client.on("flagUpdated", ({ key, flag }) =>
+      events.push([key, flag?.value]),
+    );
+    client.on("flagsUpdated", () => events.push("raw"));
+    await client.initialize();
+    expect(events).toEqual([
+      ["flagA", false],
+      ["flagB", flagsResult.flagB.value],
+      "raw",
+    ]);
+  });
+
   test("applies cached overrides before the initial bootstrap batch", async () => {
     localStorage.setItem(
       "__reflag_overrides_v2",
@@ -88,34 +120,55 @@ describe("flagUpdated", () => {
     expect(raw).toHaveBeenCalledWith(client.getFlagResults());
   });
 
-  test("does not replay an override set by an initializing listener", async () => {
+  test("merges overrides from an initializing listener without replaying them", async () => {
+    const storageKey = "__reflag_overrides_v2";
+    localStorage.setItem(
+      storageKey,
+      JSON.stringify({ flagB: "cached", extra: true }),
+    );
     const client = create(flagsResult);
     const values: FlagUpdatedEvent[] = [];
     client.on("flagUpdated", (event) => values.push(event));
     client.on("stateUpdated", (state) => {
-      if (state === "initializing") client.setFlagOverride("flagA", false);
+      if (state === "initializing") {
+        client.setFlagOverride("flagA", false);
+        client.setFlagOverride("extra", undefined);
+      }
     });
     await client.initialize();
     expect(values.map(({ key, flag }) => [key, flag?.value])).toEqual([
       ["flagA", false],
-      ["flagB", flagsResult.flagB.value],
+      ["flagB", "cached"],
     ]);
+    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({
+      flagA: false,
+      flagB: "cached",
+    });
   });
 
   test("does not replay overrides applied while bootstrap storage is pending", async () => {
     const cache = deferred<string | null>();
+    const setItem = vi.fn<StorageAdapter["setItem"]>(async () => undefined);
     const client = create(flagsResult, {
       getItem: async (key) =>
         key === "__reflag_overrides_v2" ? cache.promise : null,
-      setItem: async () => undefined,
+      setItem,
     });
     const values: FlagUpdatedEvent[] = [];
     client.on("flagUpdated", (event) => values.push(event));
     const initializing = client.initialize();
     client.setFlagOverride("flagA", false);
     expect(client.getFlagResults().flagA.value).toBe(false);
-    cache.resolve(JSON.stringify({ flagA: true, flagB: "cached" }));
+    client.setFlagOverride("extra", undefined);
+    expect(setItem).not.toHaveBeenCalled();
+    cache.resolve(
+      JSON.stringify({ flagA: true, flagB: "cached", extra: true }),
+    );
     await initializing;
+    expect(setItem).toHaveBeenCalledOnce();
+    const [storageKey, stored] = setItem.mock.calls[0];
+    expect(storageKey).toBe("__reflag_overrides_v2");
+    expect(JSON.parse(stored)).toEqual({ flagA: false, flagB: "cached" });
     expect(values.map(({ key, flag }) => [key, flag?.value])).toEqual([
       ["flagA", false],
       ["flagB", "cached"],
