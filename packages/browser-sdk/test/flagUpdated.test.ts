@@ -8,7 +8,7 @@ import {
   ReflagClient,
   type StorageAdapter,
 } from "../src";
-import { FlagsClient } from "../src/flag/flags";
+import { type FlagsFetchResult, FlagsClient } from "../src/flag/flags";
 import { deferred } from "./deferred";
 import { flagsResult, selectedFlag } from "./mocks/handlers";
 
@@ -65,6 +65,42 @@ describe("flagUpdated", () => {
       expect(check).not.toHaveBeenCalled();
     },
   );
+
+  test("waits for the latest context requested by an initial value listener", async () => {
+    const client = create({ flagA: selectedFlag(true) });
+    const first = deferred<undefined>();
+    const latest = deferred<FlagsFetchResult>();
+    const fetch = vi
+      .spyOn(FlagsClient.prototype, "fetchFlags")
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(latest.promise);
+    let firstContext!: Promise<void>;
+    client.on("flagUpdated", ({ flag }) => {
+      if (flag?.value === true) {
+        firstContext = client.setContext({ user: { id: "bob" } });
+      }
+    });
+    const ready = vi.fn();
+    const initializing = client.initialize().then(ready);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(client.getState()).toBe("initializing");
+    expect(ready).not.toHaveBeenCalled();
+    const nextContext = client.setContext({ user: { id: "carol" } });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    latest.resolve({
+      success: true,
+      flagStateVersion: 2,
+      flags: { flagA: selectedFlag(false) },
+    });
+    await nextContext;
+    await initializing;
+    expect(client.getState()).toBe("initialized");
+    expect(client.getContext().user?.id).toBe("carol");
+    expect(client.getFlagResults().flagA.value).toBe(false);
+    first.resolve(undefined);
+    await firstContext;
+    expect(ready).toHaveBeenCalledOnce();
+  });
 
   test("publishes flags fetched before initialization without a raw update", async () => {
     const client = create();

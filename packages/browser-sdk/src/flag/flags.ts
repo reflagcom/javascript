@@ -280,7 +280,6 @@ export class FlagsClient {
   private optInMetadataRefresh:
     | {
         contextVersion: number;
-        id: object;
         promise: Promise<void>;
       }
     | undefined;
@@ -499,28 +498,31 @@ export class FlagsClient {
       return;
     }
 
+    // Loading listeners can synchronously read the snapshot and request metadata
+    // again. They must see the pending refresh before the first notification.
     this.optInMetadataRefreshAttemptContextVersion = contextVersion;
-    this.ensureOptInFlagsLoading();
-    const loadingGeneration = this.optInFlagsLoadingGeneration;
-    const id = {};
-    const promise = (async () => {
-      try {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => {
+      resolve = done;
+    });
+    this.optInMetadataRefresh = { contextVersion, promise };
+    const loadingGeneration = this.ensureOptInFlagsLoading();
+    try {
+      if (contextVersion === this.contextFetchVersion) {
         await this.fetchOptInMetadata(
           this.fetchedFlagStateVersion,
           contextVersion,
         );
-      } catch (error) {
-        this.logger.error("error refreshing opt-in flag metadata", error);
-      } finally {
-        if (this.optInMetadataRefresh?.id === id) {
-          this.optInMetadataRefresh = undefined;
-        }
-        this.finishOptInFlagsLoading(loadingGeneration);
       }
-    })();
-
-    this.optInMetadataRefresh = { contextVersion, id, promise };
-    return promise;
+    } catch (error) {
+      this.logger.error("error refreshing opt-in flag metadata", error);
+    } finally {
+      if (this.optInMetadataRefresh?.promise === promise) {
+        this.optInMetadataRefresh = undefined;
+      }
+      resolve();
+      this.finishOptInFlagsLoading(loadingGeneration);
+    }
   }
 
   setContextWithoutFetch(
@@ -1083,16 +1085,14 @@ export class FlagsClient {
   }
 
   private ensureOptInFlagsLoading() {
-    if (!this.optInFlagsLoading) {
-      this.startOptInFlagsLoading();
-    }
+    if (!this.optInFlagsLoading) return this.startOptInFlagsLoading();
     return this.optInFlagsLoadingGeneration;
   }
 
   private startOptInFlagsLoading() {
-    this.optInFlagsLoadingGeneration += 1;
+    const generation = ++this.optInFlagsLoadingGeneration;
     this.setOptInFlagsLoading(true);
-    return this.optInFlagsLoadingGeneration;
+    return generation;
   }
 
   private finishOptInFlagsLoading(generation: number) {

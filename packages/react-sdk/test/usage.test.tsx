@@ -769,6 +769,48 @@ describe("provider and independent hooks", () => {
     },
   );
 
+  test("a new bootstrap for the pending context releases loading before the fetch completes", async () => {
+    const client = create();
+    await client.initialize();
+    const pending = gate();
+    const started = gate();
+    server.use(
+      http.get(/\/flags\/evaluated$/, async () => {
+        started.resolve();
+        await pending.promise;
+        return HttpResponse.json(response);
+      }),
+    );
+    const context = { user: { id: "bob" } };
+    const updating = client.setContext(context);
+    await started.promise;
+    const { result } = renderHook(
+      () => ({
+        loading: useIsLoading(),
+        value: useFlag("release"),
+      }),
+      { wrapper: clientProvider(client) },
+    );
+    expect(result.current.loading).toBe(true);
+    try {
+      act(() =>
+        client.applyBootstrappedState({
+          ...state(),
+          context,
+          flagStateVersion: 2,
+          flags: { release: selected(false, "false") },
+        }),
+      );
+      expect(result.current).toEqual({ loading: false, value: false });
+    } finally {
+      await act(async () => {
+        pending.resolve();
+        await updating;
+      });
+    }
+    expect(result.current).toEqual({ loading: false, value: false });
+  });
+
   test("reflects context loading without temporarily exposing the previous user's value", async () => {
     const pending = gate();
     server.use(
@@ -1015,6 +1057,45 @@ describe("opt-in hooks", () => {
     );
     expect(result.current.value).toBe(false);
     expect(result.current.optIn.flags[0].value).toBe(false);
+  });
+
+  test("keeps metadata loading while a raw update triggers an opt-in refresh", async () => {
+    const pending = gate();
+    const release = {
+      ...selected(true),
+      optInEnabled: true,
+      optIn: {
+        name: "Try",
+        description: null,
+        userOptedIn: true,
+        companyOptedIn: false,
+        isOptedIn: true,
+      },
+    };
+    const client = create({ ...state(), flags: { release } });
+    await client.initialize();
+    server.use(
+      http.get(/\/flags\/evaluated$/, async () => {
+        await pending.promise;
+        return HttpResponse.json({
+          ...response,
+          flagStateVersion: 2,
+          flags: { release },
+        });
+      }),
+    );
+    const { result } = renderHook(() => useOptInFlags(), {
+      wrapper: clientProvider(client),
+    });
+    expect(result.current.flags).toHaveLength(1);
+    act(() => client.updateFlags({ release: selected(true) }, true, 2));
+    try {
+      expect(result.current.isLoading).toBe(true);
+    } finally {
+      pending.resolve();
+    }
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.flags).toHaveLength(1);
   });
 
   test("preserves opt-in Suspense and releases it after metadata failure", async () => {

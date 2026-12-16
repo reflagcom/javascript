@@ -429,7 +429,9 @@ function shouldShowToolbar(opts: InitOptions) {
  */
 export class ReflagClient {
   private state: State = "idle";
-  private contextUpdateLoading = false;
+  private contextUpdate?: ReflagContext;
+  private initialLoadComplete = false;
+  private resumeInitialization?: () => void;
   private readonly publishableKey: string;
   private context: ReflagContext;
   private config: Config;
@@ -632,6 +634,7 @@ export class ReflagClient {
     }
 
     await flagsReady;
+    if (this.getState() === "stopped") return;
 
     // Open SSE after the initial flag load. The pubsub server replays the
     // latest flag-update message, including `flagStateVersion`, so
@@ -661,6 +664,15 @@ export class ReflagClient {
       }
     }
 
+    // A listener can switch contexts while the initial flags are published.
+    // Wait for the latest context, not a superseded request that may be slow.
+    while (this.contextUpdate) {
+      await new Promise<void>((resolve) => {
+        this.resumeInitialization = resolve;
+      });
+    }
+    if (this.getState() === "stopped") return;
+    this.initialLoadComplete = true;
     this.logger.info(
       "Reflag initialized in " +
         Math.round(Date.now() - start) +
@@ -713,6 +725,7 @@ export class ReflagClient {
 
     this.flagsClient.stop();
     this.setState("stopped");
+    this.finishContextUpdate(this.contextUpdate);
   }
 
   getState() {
@@ -721,7 +734,7 @@ export class ReflagClient {
 
   /** Distinguish a context change from first initialization. @internal */
   getIsUpdatingContext() {
-    return this.contextUpdateLoading;
+    return this.contextUpdate !== undefined;
   }
 
   /**
@@ -900,15 +913,17 @@ export class ReflagClient {
       void this.bulkQueue?.flush();
     }
 
-    const shouldTrackLoading = this.state === "initialized";
-    if (shouldTrackLoading) {
-      this.contextUpdateLoading = true;
-      this.setState("initializing");
-    }
-
-    const didApply = await this.flagsClient.setContext(this.context);
-    if (didApply) {
-      this.finishContextUpdate();
+    try {
+      if (this.state === "initialized" || this.state === "initializing") {
+        const startsLoading = !this.contextUpdate;
+        this.contextUpdate = newContext;
+        if (startsLoading) this.setState("initializing");
+        // A state listener may already have supplied a newer context or bootstrap.
+        if (this.contextUpdate !== newContext) return;
+      }
+      await this.flagsClient.setContext(newContext);
+    } finally {
+      this.finishContextUpdate(newContext);
     }
   }
 
@@ -954,6 +969,7 @@ export class ReflagClient {
       (incomingFlagStateVersion === undefined ||
         incomingFlagStateVersion < latestKnownFlagStateVersion);
 
+    const pendingUpdate = this.contextUpdate;
     this.context = newContext;
     this.flagsClient.setContextWithoutFetch(
       newContext,
@@ -968,10 +984,8 @@ export class ReflagClient {
         incomingFlagStateVersion,
       );
       this.flagsClient.markBootstrappedStateApplied();
-    }
-
-    if (contextChanged) {
-      this.finishContextUpdate();
+      // An accepted snapshot also invalidates a fetch for the same context.
+      this.finishContextUpdate(pendingUpdate);
     }
 
     if (!contextChanged) {
@@ -1464,11 +1478,12 @@ export class ReflagClient {
     });
   }
 
-  private finishContextUpdate() {
-    if (!this.contextUpdateLoading) return;
-
-    this.contextUpdateLoading = false;
-    if (this.state === "initializing") {
+  private finishContextUpdate(update: ReflagContext | undefined) {
+    if (!update || update !== this.contextUpdate) return;
+    this.contextUpdate = undefined;
+    this.resumeInitialization?.();
+    this.resumeInitialization = undefined;
+    if (this.initialLoadComplete && this.state === "initializing") {
       this.setState("initialized");
     }
   }
