@@ -1,5 +1,18 @@
 # @reflag/react-native-sdk
 
+## 2.2.0
+
+### Minor Changes
+
+- 36b4277: Subscribe to `flagUpdated` to receive each initial flag after local overrides, then only additions, removals and JSON value changes. The event carries `{ key, flag }`, with `flag` undefined on removal. Use `flagsUpdated` for the full results, including metadata changes. Errors in flag, opt-in loading and client state listeners are now logged instead of interrupting other listeners or initialization.
+
+  In React and React Native, `useFlag()` and `useFlagSuspense()` no longer rerender or record checks for unrelated flag updates or changes to evaluation metadata alone. The next read uses the latest selection.
+
+### Patch Changes
+
+- Updated dependencies [36b4277]
+  - @reflag/react-sdk@2.2.0
+
 ## 2.1.0
 
 ### Minor Changes

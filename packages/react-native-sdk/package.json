@@ -1,6 +1,6 @@
 {
   "name": "@reflag/react-native-sdk",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -37,7 +37,7 @@
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",
-    "@reflag/react-sdk": "^2.1.0",
+    "@reflag/react-sdk": "^2.2.0",
     "react-native-sse": "^1.2.1"
   },
   "devDependencies": {
