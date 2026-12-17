@@ -80,6 +80,21 @@ describe("flagUpdated", () => {
     },
   );
 
+  test("an initializing listener cannot signal readiness with the previous user's flags", async () => {
+    const client = create({ flagA: selectedFlag(false) });
+    await client.initialize();
+    vi.spyOn(client.logger, "error").mockImplementation(() => undefined);
+    client.on("stateUpdated", (state) => {
+      if (state === "initializing") throw new Error("listener failed");
+    });
+    const ready = vi.fn();
+    client.on("stateUpdated", (state) => {
+      if (state === "initialized") ready(client.getFlagResults());
+    });
+    await client.setContext({ user: { id: "bob" } });
+    expect(ready).toHaveBeenCalledWith(flagsResult);
+  });
+
   test("waits for the latest context requested by an initial value listener", async () => {
     const client = create({ flagA: selectedFlag(true) });
     const first = deferred<undefined>();

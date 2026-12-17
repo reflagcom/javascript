@@ -298,6 +298,44 @@ describe("direct-value hooks", () => {
       unmount();
     });
 
+    test("switches bootstrap users while the initial override read is pending", async () => {
+      const pending = gate();
+      const client = new ReflagClient({
+        publishableKey: `pending-bootstrap-${index++}`,
+        bootstrappedState: state(),
+        toolbar: false,
+        enableTracking: false,
+        feedback: { enableAutoFeedback: false },
+        storage: {
+          getItem: async () => {
+            await pending.promise;
+            return null;
+          },
+          setItem: async () => undefined,
+        },
+      });
+      clients.add(client);
+      const initializing = client.initialize();
+      const { result } = renderHook(() => useReadFlag("release"), {
+        wrapper: clientProvider(client),
+      });
+      expect(result.current).toBe(true);
+      try {
+        act(() =>
+          client.applyBootstrappedState({
+            ...state(),
+            context: { user: { id: "bob" } },
+            flagStateVersion: 2,
+            flags: { release: selected(false, "false") },
+          }),
+        );
+        expect(result.current).toBe(false);
+      } finally {
+        pending.resolve();
+        await act(() => initializing);
+      }
+    });
+
     test("cached overrides only rerender consumers whose bootstrap value changed", async () => {
       localStorage.setItem(
         "__reflag_overrides_v2",

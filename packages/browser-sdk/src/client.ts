@@ -1469,7 +1469,9 @@ export class ReflagClient {
 
   private setState(state: State) {
     this.state = state;
-    this.hooks.trigger("stateUpdated", state);
+    this.hooks.trigger("stateUpdated", state, (error) =>
+      this.logger.error("error in stateUpdated listener", error),
+    );
   }
 
   private sendCheckEvent(checkEvent: CheckEvent) {

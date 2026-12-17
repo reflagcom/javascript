@@ -654,10 +654,28 @@ const useExternalStore = React.useSyncExternalStore ?? useLegacyExternalStore;
 function createFlagStore(client: ReflagClient, key: FlagKey) {
   if (client.getFlagValueToken) {
     return {
-      subscribe: (notify: () => void) =>
-        client.on("flagUpdated", (event) => {
+      subscribe(notify: () => void) {
+        const offKey = client.on("flagUpdated", (event) => {
           if (event.key === key) notify();
-        }),
+        });
+        if (!isClientLoading(client)) return offKey;
+
+        // A replacement bootstrap is readable immediately, even while public
+        // initial events wait for overrides. Recheck only this key's token.
+        const offRaw = client.on("flagsUpdated", notify);
+        const offState = client.on("stateUpdated", (state) => {
+          if (state === "initialized" || state === "stopped")
+            stopWatchingLoad();
+        });
+        function stopWatchingLoad() {
+          offRaw();
+          offState();
+        }
+        return () => {
+          stopWatchingLoad();
+          offKey();
+        };
+      },
       getSnapshot: () => client.getFlagValueToken(key),
     };
   }
