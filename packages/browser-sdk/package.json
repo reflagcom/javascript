@@ -63,7 +63,7 @@
     "postcss-preset-env": "^9.3.0",
     "semver": "^7.8.6",
     "typescript": "^5.7.3",
-    "vite": "^6.4.2",
+    "vite": "^6.4.6",
     "vite-plugin-dts": "^4.5.4",
     "vite-plugin-static-copy": "^2.3.2",
     "vitest": "^4.1.12"

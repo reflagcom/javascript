@@ -5369,7 +5369,7 @@ __metadata:
     preact: "npm:^10.22.1"
     semver: "npm:^7.8.6"
     typescript: "npm:^5.7.3"
-    vite: "npm:^6.4.2"
+    vite: "npm:^6.4.6"
     vite-plugin-dts: "npm:^4.5.4"
     vite-plugin-static-copy: "npm:^2.3.2"
     vitest: "npm:^4.1.12"
@@ -5477,7 +5477,7 @@ __metadata:
     flush-promises: "npm:~1.0.2"
     ts-node: "npm:~10.9.2"
     typescript: "npm:^5.7.3"
-    vite: "npm:~6.4.2"
+    vite: "npm:~6.4.6"
     vite-plugin-dts: "npm:^4.5.4"
     vitest: "npm:~4.1.12"
   languageName: unknown
@@ -5494,7 +5494,7 @@ __metadata:
     "@types/node": "npm:^22.12.0"
     jsdom: "npm:^24.1.0"
     typescript: "npm:^5.7.3"
-    vite: "npm:^6.4.2"
+    vite: "npm:^6.4.6"
     vite-plugin-dts: "npm:^4.5.4"
     vitest: "npm:^4.1.12"
   peerDependencies:
@@ -5515,7 +5515,7 @@ __metadata:
     flush-promises: "npm:~1.0.2"
     ts-node: "npm:~10.9.2"
     typescript: "npm:^5.7.3"
-    vite: "npm:~6.4.2"
+    vite: "npm:~6.4.6"
     vite-plugin-dts: "npm:^4.5.4"
     vitest: "npm:~4.1.12"
   peerDependencies:
@@ -5565,7 +5565,7 @@ __metadata:
     rollup-preserve-directives: "npm:^1.1.2"
     ts-node: "npm:^10.9.2"
     typescript: "npm:^5.7.3"
-    vite: "npm:^6.4.2"
+    vite: "npm:^6.4.6"
     vite-plugin-dts: "npm:^4.5.4"
     vite-plugin-static-copy: "npm:^2.3.2"
     vitest: "npm:^4.1.12"
@@ -5602,7 +5602,7 @@ __metadata:
     rollup-preserve-directives: "npm:^1.1.2"
     ts-node: "npm:^10.9.2"
     typescript: "npm:^5.7.3"
-    vite: "npm:^6.4.2"
+    vite: "npm:^6.4.6"
     vite-plugin-dts: "npm:^4.5.4"
     vitest: "npm:^4.1.12"
     vue: "npm:^3.5.45"
@@ -17725,9 +17725,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"vite@npm:^6.4.2, vite@npm:~6.4.2":
-  version: 6.4.5
-  resolution: "vite@npm:6.4.5"
+"vite@npm:^6.4.6, vite@npm:~6.4.6":
+  version: 6.4.6
+  resolution: "vite@npm:6.4.6"
   dependencies:
     esbuild: "npm:^0.25.0"
     fdir: "npm:^6.4.4"
@@ -17776,7 +17776,7 @@ __metadata:
       optional: true
   bin:
     vite: bin/vite.js
-  checksum: 10c0/e9bb246caa72197d2cac0ad05cf2c7c2f71d0affa45ce981e555176b26028db5769b98fc919ca7ff368499ae95c534710e56c4e4adfd8d57ea4b41c396ccd7b0
+  checksum: 10c0/7b548e73b4bea00a0d16e7669f0062e2c8832e410ed70f08bc54b8217becbe837ddd85f9bbf0f49225109f7c0bf32e113407e9c6a63dfb5e1289daf963cf7f28
   languageName: node
   linkType: hard
 
