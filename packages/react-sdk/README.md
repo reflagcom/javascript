@@ -503,6 +503,8 @@ This App Router approach leverages Server Components for server-side flag fetchi
 
 The `<ReflagClientProvider>` is a lower-level component that accepts a `ReflagClient` instance. This is useful for advanced use cases where you need full control over client initialization or want to share a client instance across multiple parts of your application.
 
+If you use TypeScript, make sure your application and `@reflag/react-sdk` resolve the same version of `@reflag/browser-sdk`. The provider expects the concrete `ReflagClient` type, and TypeScript treats classes from different versions as distinct.
+
 In most cases you should initialize the client before rendering this provider. If you pass an idle client, a `useFlagSuspense()` call can initialize the client on demand; otherwise, you must initialize the client yourself.
 
 ### Usage
@@ -670,6 +672,8 @@ function StartHuddleButton() {
 ```
 
 Without a default, `useFlag(key)` returns a Boolean, using `false` while flags load or if the flag is missing. Pass a default to read a [multivariate flag](#multivariate-flags), such as `useFlag("model", "quick")`; the default sets the return type.
+
+`useFlag()` and `useFlagSuspense()` subscribe to the requested key. Changes to other flags or to evaluation metadata alone don't trigger a render or record a check. The next render reads the latest evaluation.
 
 #### Suspense loading
 
@@ -922,21 +926,22 @@ function LoadingWrapper({ children }: { children: ReactNode }) {
 
 ### `useOnEvent()`
 
-Attach a callback handler to client events to act on changes. It automatically disposes itself on unmount.
+Use `flagUpdated` to listen for individual flag values. The hook unsubscribes on unmount. If subscribed during initialization, it receives the initial values. After that it receives additions, removals and JSON value changes, including local overrides.
 
 ```tsx
 import { useOnEvent } from "@reflag/react-sdk";
 
 function LoggingWrapper({ children }: { children: ReactNode }) {
-  useOnEvent("flagsUpdated", (newFlags) => {
-    console.log(newFlags);
+  useOnEvent("flagUpdated", ({ key, flag }) => {
+    if (flag === undefined) console.log(key, "removed");
+    else console.log(key, flag.value);
   });
 
   return children;
 }
 ```
 
-To listen to a client outside a provider, pass it as the third argument: `useOnEvent("flagsUpdated", handler, client)`.
+Use `flagsUpdated` instead for the full set of results, including metadata-only updates. To listen to a client outside a provider, pass it as the third argument: `useOnEvent("flagUpdated", handler, client)`.
 
 ## Migrating from v1
 

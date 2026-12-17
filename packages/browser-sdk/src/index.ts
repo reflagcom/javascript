@@ -38,6 +38,7 @@ export type {
 export type {
   CheckEvent,
   FlagOverrides,
+  FlagUpdatedEvent,
   FlagValues,
   EvaluationError,
   RuleEvaluationResult,

@@ -1,5 +1,5 @@
-import { CompanyContext, UserContext } from "./context";
-import { CheckEvent, RawFlags } from "./flag/flags";
+import type { CompanyContext, UserContext } from "./context";
+import type { CheckEvent, FlagUpdatedEvent, RawFlags } from "./flag/flags";
 
 /**
  * State of the client.
@@ -10,6 +10,12 @@ export interface HookArgs {
   stateUpdated: State;
   check: CheckEvent;
   flagsUpdated: RawFlags;
+  /**
+   * Initial values are published during initialization, including bootstrapped flags.
+   * Subsequent events report changes to the effective JSON value or flag presence.
+   * Use `flagsUpdated` for changes to selection, diagnostics or opt-in metadata.
+   */
+  flagUpdated: FlagUpdatedEvent;
   optInFlagsLoadingUpdated: boolean;
 
   /**
@@ -34,17 +40,14 @@ export type TrackEvent = {
  */
 export class HooksManager {
   private hooks: {
-    stateUpdated: ((arg0: State) => void)[];
-    check: ((arg0: CheckEvent) => void)[];
-    flagsUpdated: ((arg0: RawFlags) => void)[];
-    optInFlagsLoadingUpdated: ((arg0: boolean) => void)[];
-    user: ((arg0: UserContext) => void)[];
-    company: ((arg0: CompanyContext) => void)[];
-    track: ((arg0: TrackEvent) => void)[];
+    [K in Exclude<keyof HookArgs, "featuresUpdated">]: Array<
+      (arg: HookArgs[K]) => void
+    >;
   } = {
     stateUpdated: [],
     check: [],
     flagsUpdated: [],
+    flagUpdated: [],
     optInFlagsLoadingUpdated: [],
     user: [],
     company: [],
@@ -53,6 +56,10 @@ export class HooksManager {
 
   private _adjustEvent(event: keyof HookArgs) {
     return event === "featuresUpdated" ? "flagsUpdated" : event;
+  }
+
+  hasListeners(event: keyof HookArgs) {
+    return this.hooks[this._adjustEvent(event)].length > 0;
   }
 
   addHook<THookType extends keyof HookArgs>(
@@ -77,10 +84,20 @@ export class HooksManager {
   trigger<THookType extends keyof HookArgs>(
     event: THookType,
     arg: HookArgs[THookType],
+    onError?: (error: unknown) => void,
   ): void {
     const hooks = this.hooks[this._adjustEvent(event)] as Array<
-      (value: HookArgs[THookType]) => void
+      (value: HookArgs[THookType]) => unknown
     >;
-    hooks.forEach((hook) => hook(arg));
+    hooks.forEach((hook) => {
+      try {
+        const result = hook(arg);
+        if (onError && result !== undefined)
+          void Promise.resolve(result).catch(onError);
+      } catch (error) {
+        if (!onError) throw error;
+        onError(error);
+      }
+    });
   }
 }

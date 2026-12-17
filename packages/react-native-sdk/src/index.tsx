@@ -45,6 +45,7 @@ export type {
   FlagDefaultValue,
   FlagKey,
   Flags,
+  FlagUpdatedEvent,
   FlagValue,
   FlagValueFromDefault,
   OptInFlag,

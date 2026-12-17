@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { FlagCache } from "../src/flag/flagCache";
 import { FlagsClient, validateFlagsResponse } from "../src/flag/flags";
+import { HooksManager } from "../src/hooksManager";
 import { HttpClient } from "../src/httpClient";
 import { createNoopStorageAdapter } from "../src/storage";
 import { deferred } from "./deferred";
@@ -48,11 +49,13 @@ function setup(
 ) {
   const http = new HttpClient("pk", { baseUrl: "https://front.reflag.com" });
   const get = vi.spyOn(http, "get").mockImplementation(async () => response());
+  const hooks = new HooksManager();
   const client = new FlagsClient(http, { user: { id: "alice" } }, testLogger, {
     storage: createNoopStorageAdapter(),
     ...options,
+    hooks,
   });
-  return { client, get };
+  return { client, get, hooks };
 }
 afterEach(() => vi.useRealTimers());
 
@@ -354,6 +357,27 @@ describe("v2 snapshots", () => {
     },
   );
 
+  test("a throwing loading listener cannot strand a pending metadata refresh", async () => {
+    const { client, get, hooks } = setup({
+      bootstrappedState: {
+        protocolVersion: 2,
+        flags: { flagA: selectedFlag(true) },
+      },
+    });
+    await client.initialize();
+    get.mockResolvedValueOnce(optInResponse(1, true));
+    hooks.addHook("optInFlagsLoadingUpdated", () => {
+      throw new Error("listener failed");
+    });
+    const loading = vi.fn();
+    hooks.addHook("optInFlagsLoadingUpdated", loading);
+    client.requestOptInFlags();
+    expect(get).toHaveBeenCalledOnce();
+    await client.refreshOptInMetadataIfNeeded();
+    expect(loading.mock.calls).toEqual([[true], [false]]);
+    expect(client.getOptInMetadata().flagA.userOptedIn).toBe(true);
+  });
+
   test("a newer bootstrap missing metadata invalidates membership and fetches it again", async () => {
     const { client, get } = setup({
       bootstrappedState: {
@@ -390,7 +414,7 @@ describe("v2 snapshots", () => {
       expireTimeMs: 60_000,
     });
     const cacheGet = vi.spyOn(cache, "get");
-    const { client, get } = setup({ cache });
+    const { client, get, hooks } = setup({ cache });
     await client.initialize();
     const aliceCacheKey = cacheGet.mock.calls[0][0];
 
@@ -400,7 +424,7 @@ describe("v2 snapshots", () => {
     const switchContext = vi
       .fn()
       .mockImplementationOnce(() => client.setContext({ user: { id: "bob" } }));
-    client.onUpdated(switchContext);
+    hooks.addHook("flagsUpdated", switchContext);
 
     await client.refreshFlags();
     await switchContext.mock.results[0].value;
@@ -437,6 +461,32 @@ describe("v2 snapshots", () => {
     await refresh;
     expect(client.getFlags().flagA.value).toBe(false);
     expect(client.getFlagStateVersion()).toBe(2);
+  });
+
+  test("queued switches cannot cache a newer context under the previous key", async () => {
+    const cache = new FlagCache({
+      storage: createNoopStorageAdapter(),
+      staleTimeMs: 60_000,
+      expireTimeMs: 60_000,
+    });
+    const reads = vi.spyOn(cache, "get");
+    const writes = vi.spyOn(cache, "set");
+    const { client, get, hooks } = setup({ cache });
+    const changes: Promise<boolean>[] = [];
+    hooks.addHook("flagsUpdated", () => {
+      if (changes.length === 0)
+        changes.push(client.setContext({ user: { id: "bob" } }));
+      else if (changes.length === 1)
+        changes.push(client.setContext({ user: { id: "carol" } }));
+    });
+    client.setFetchedFlags(flagsResult);
+    expect(await Promise.all(changes)).toEqual([false, true]);
+    expect(reads.mock.calls[0][0]).toContain("bob");
+    expect(reads.mock.calls[1][0]).toContain("carol");
+    expect(writes.mock.calls.map(([key]) => key)).toEqual([
+      reads.mock.calls[1][0],
+    ]);
+    expect(get).toHaveBeenCalledOnce();
   });
 
   test("only the latest overlapping context update is accepted", async () => {
@@ -541,11 +591,11 @@ describe("v2 snapshots", () => {
   );
 
   test("does not replay a suppressed metadata-only update", async () => {
-    const { client } = setup();
+    const { client, hooks } = setup();
     await client.initialize();
     client.setFlagOverride("flagA", false);
     const updated = vi.fn();
-    client.onUpdated(updated);
+    hooks.addHook("flagsUpdated", updated);
     const metadata = (userOptedIn: boolean) => ({
       flagA: {
         ...selectedFlag(true),

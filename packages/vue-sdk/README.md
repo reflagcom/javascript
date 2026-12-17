@@ -660,16 +660,17 @@ Vue composable for listening to Reflag client events. This composable automatica
 
 Available events include:
 
-- `flagsUpdated`: Triggered when flags are updated
+- `flagUpdated`: Initial flag values if already subscribed during initialization, then additions, removals and JSON value changes, including local overrides
+- `flagsUpdated`: The full set of results, including metadata-only updates
 - `track`: Triggered when tracking events are sent
 
 ```vue
 <script setup lang="ts">
 import { useOnEvent } from "@reflag/vue-sdk";
 
-// Listen to flag updates
-useOnEvent("flagsUpdated", () => {
-  console.log("Flags have been updated");
+useOnEvent("flagUpdated", ({ key, flag }) => {
+  if (flag === undefined) console.log(key, "removed");
+  else console.log(key, flag.value);
 });
 </script>
 

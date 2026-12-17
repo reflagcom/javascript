@@ -4,6 +4,7 @@ import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import React, { Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { renderToString } from "react-dom/server";
 import {
   afterAll,
@@ -116,6 +117,19 @@ const server = setupServer(
   http.get(/\/flags\/evaluated$/, () => HttpResponse.json(response)),
   http.post(/\/bulk$/, () => HttpResponse.json({ success: true })),
 );
+function delayFlagsResponse(body: object = response, status = 200) {
+  const started = gate();
+  const pending = gate();
+  server.use(
+    http.get(/\/flags\/evaluated$/, async () => {
+      started.resolve();
+      await pending.promise;
+      return HttpResponse.json(body, { status });
+    }),
+  );
+  return { started: started.promise, resolve: pending.resolve };
+}
+
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 beforeEach(() => {
   localStorage.clear();
@@ -134,13 +148,7 @@ afterAll(() => server.close());
 
 describe("direct-value hooks", () => {
   test("returns Boolean false while initializing, then direct values without wrappers", async () => {
-    const pending = gate();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json(response);
-      }),
-    );
+    const pending = delayFlagsResponse();
     const { result } = renderHook(
       () => ({
         enabled: useFlag("release"),
@@ -258,6 +266,108 @@ describe("direct-value hooks", () => {
       expect(result.current).not.toBe(other);
     });
 
+    test("only renders and reads the subscribed key, including after switching keys", () => {
+      const client = create();
+      const read = vi.spyOn(client, "getFlag");
+      const { result, rerender, unmount } = renderHook(
+        (key: string) => useReadFlag(key, null),
+        { initialProps: "release", wrapper: clientProvider(client) },
+      );
+      expect(read).toHaveBeenCalledOnce();
+      act(() =>
+        client.updateFlags({
+          release: selected(true, "other"),
+          settings: selected({ items: [1] }),
+        }),
+      );
+      act(() => client.setFlagOverride("release", true));
+      expect(read).toHaveBeenCalledOnce();
+      rerender("settings");
+      expect(result.current).toEqual({ items: [1] });
+      read.mockClear();
+      act(() => client.setFlagOverride("release", false));
+      expect(read).not.toHaveBeenCalled();
+      act(() => client.setFlagOverride("settings", { items: [2] }));
+      expect(result.current).toEqual({ items: [2] });
+      act(() => client.setFlagOverride("settings", undefined));
+      expect(result.current).toEqual({ items: [1] });
+      act(() => client.updateFlags({}));
+      expect(result.current).toBeNull();
+      act(() => client.updateFlags({ settings: selected(false) }));
+      expect(result.current).toBe(false);
+      unmount();
+    });
+
+    test("switches bootstrap users while the initial override read is pending", async () => {
+      const pending = gate();
+      const client = new ReflagClient({
+        publishableKey: `pending-bootstrap-${index++}`,
+        bootstrappedState: state(),
+        toolbar: false,
+        enableTracking: false,
+        feedback: { enableAutoFeedback: false },
+        storage: {
+          getItem: async () => {
+            await pending.promise;
+            return null;
+          },
+          setItem: async () => undefined,
+        },
+      });
+      clients.add(client);
+      const initializing = client.initialize();
+      const { result } = renderHook(() => useReadFlag("release"), {
+        wrapper: clientProvider(client),
+      });
+      expect(result.current).toBe(true);
+      try {
+        act(() =>
+          client.applyBootstrappedState({
+            ...state(),
+            context: { user: { id: "bob" } },
+            flagStateVersion: 2,
+            flags: { release: selected(false, "false") },
+          }),
+        );
+        expect(result.current).toBe(false);
+      } finally {
+        pending.resolve();
+        await act(() => initializing);
+      }
+    });
+
+    test("cached overrides only rerender consumers whose bootstrap value changed", async () => {
+      localStorage.setItem(
+        "__reflag_overrides_v2",
+        JSON.stringify({
+          release: false,
+          settings: { items: [1] },
+        }),
+      );
+      const client = create({
+        ...state(),
+        flags: {
+          release: selected(true),
+          settings: selected({ items: [1] }),
+          untouched: selected(true),
+        },
+      });
+      const read = vi.spyOn(client, "getFlag");
+      const wrapper = clientProvider(client);
+      const release = renderHook(() => useReadFlag("release"), { wrapper });
+      const settings = renderHook(() => useReadFlag("settings", null), {
+        wrapper,
+      });
+      renderHook(() => useReadFlag("untouched"), { wrapper });
+      const original = settings.result.current;
+      expect(release.result.current).toBe(true);
+      read.mockClear();
+      await act(() => client.initialize());
+      expect(release.result.current).toBe(false);
+      expect(settings.result.current).toBe(original);
+      expect(read.mock.calls.map(([key]) => key)).toEqual(["release"]);
+    });
+
     test("preserves read checks and owns each hook's returned value", () => {
       const value = { items: ["first"] };
       const initial = state();
@@ -296,6 +406,10 @@ describe("direct-value hooks", () => {
           2,
         ),
       );
+      // Selection metadata alone is not a read. The next render still tracks
+      // the new selection even though the JSON value is identical.
+      expect(check).toHaveBeenCalledOnce();
+      rerender();
       expect(result.current[0]).toBe(first);
       expect(check).toHaveBeenCalledTimes(2);
       expect(check.mock.calls[1][0]).toMatchObject({
@@ -390,6 +504,90 @@ describe("direct-value hooks", () => {
     expect(view.container.textContent).toBe("false");
   });
 
+  test("keeps JSON with a constructor property stable on the older client fallback", () => {
+    const value = { constructor: { enabled: true } };
+    const client = create({ ...state(), flags: { settings: selected(value) } });
+    Object.defineProperty(client, "getFlagValueToken", { value: undefined });
+    const { result, rerender } = renderHook(() => useFlag("settings", null), {
+      wrapper: clientProvider(client),
+    });
+    const first = result.current;
+    expect(first).toEqual(value);
+    act(() => client.updateFlags({ settings: selected(value, "other") }));
+    rerender();
+    expect(result.current).toBe(first);
+    const next = { constructor: { enabled: false } };
+    act(() => client.updateFlags({ settings: selected(next) }));
+    expect(result.current).toEqual(next);
+  });
+
+  test("an earlier listener cannot redirect a React subscription by rewriting the event key", () => {
+    const client = create();
+    client.on("flagUpdated", (event) => Reflect.set(event, "key", "other"));
+    const { result } = renderHook(() => useFlag("release"), {
+      wrapper: clientProvider(client),
+    });
+    expect(result.current).toBe(true);
+    act(() => client.setFlagOverride("release", false));
+    expect(result.current).toBe(false);
+  });
+
+  test("resubscribes to the new client and supports older external v2 clients", () => {
+    const previous = create();
+    const next = create();
+    Object.defineProperty(next, "getFlagValueToken", { value: undefined });
+    let client = previous;
+    const read = vi.spyOn(next, "getFlag");
+    const { result, rerender } = renderHook(() => useFlag("release"), {
+      wrapper: ({ children }) => (
+        <ReflagClientProvider client={client} initialLoading={false}>
+          {children}
+        </ReflagClientProvider>
+      ),
+    });
+    client = next;
+    rerender();
+    act(() => previous.setFlagOverride("release", false));
+    act(() => next.updateFlags({ release: selected(true, "other") }));
+    expect(read).toHaveBeenCalledOnce();
+    act(() => next.setFlagOverride("release", false));
+    expect(result.current).toBe(false);
+  });
+
+  test("useOnEvent receives initial bootstrap values and stops on unmount", async () => {
+    const listener = vi.fn();
+    const { result, unmount } = renderHook(
+      () => {
+        useOnEvent("flagUpdated", listener);
+        return useClient();
+      },
+      {
+        wrapper: ({ children }) => (
+          <ReflagBootstrappedProvider
+            publishableKey="initial-flag-events"
+            flags={state()}
+            enableTracking={false}
+            enableLiveFlagUpdates={false}
+            toolbar={false}
+            feedback={{ enableAutoFeedback: false }}
+          >
+            {children}
+          </ReflagBootstrappedProvider>
+        ),
+      },
+    );
+    const client = result.current;
+    clients.add(client);
+    await waitFor(() => expect(listener).toHaveBeenCalledOnce());
+    expect(listener).toHaveBeenCalledWith({
+      key: "release",
+      flag: client.getFlagResults().release,
+    });
+    unmount();
+    client.setFlagOverride("release", false);
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
   test("useFlag never interprets a positional payload as loading options or inherits opt-in Suspense", async () => {
     const { result } = renderHook(
       () => useFlag("missing", { suspense: true, model: "fallback" }),
@@ -400,13 +598,7 @@ describe("direct-value hooks", () => {
   });
 
   test("useFlagSuspense waits for initialization, then a missing flag returns its default", async () => {
-    const pending = gate();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json(response);
-      }),
-    );
+    const pending = delayFlagsResponse();
     function Flag() {
       return <span>{useFlagSuspense("missing", "fallback")}</span>;
     }
@@ -552,6 +744,98 @@ describe("provider and independent hooks", () => {
     expect(result.current.client.getContext().user?.role).toBe("admin");
   });
 
+  test.each([false, true])(
+    "keeps loading and Suspense in sync with flags during a context transition (mount mid-fetch: %s)",
+    async (mountMidFetch) => {
+      const client = create();
+      await client.initialize();
+      const pending = delayFlagsResponse();
+      const commits: [boolean, boolean][] = [];
+      const suspenseCommits: boolean[] = [];
+      function Flag() {
+        const enabled = useFlag("release");
+        const loading = useIsLoading();
+        useLayoutEffect(() => {
+          commits.push([enabled, loading]);
+        });
+        return null;
+      }
+      function SuspenseFlag() {
+        const enabled = useFlagSuspense("release");
+        useLayoutEffect(() => {
+          suspenseCommits.push(enabled);
+        });
+        return <span>{String(enabled)}</span>;
+      }
+      const mount = () =>
+        render(
+          <ReflagClientProvider client={client} initialLoading={false}>
+            <Flag />
+            <Suspense fallback="Loading">
+              <SuspenseFlag />
+            </Suspense>
+          </ReflagClientProvider>,
+        );
+      const existing = mountMidFetch ? undefined : mount();
+      if (existing) expect(commits).toEqual([[true, false]]);
+      let updating!: Promise<void>;
+      act(() => {
+        React.startTransition(() => {
+          updating = client.setContext({ user: { id: "bob" } });
+        });
+      });
+      const view = existing ?? mount();
+      try {
+        expect(commits).toContainEqual([false, true]);
+        expect(commits).not.toContainEqual([false, false]);
+        expect(suspenseCommits).not.toContain(false);
+        expect(view.getByText("Loading")).toBeTruthy();
+      } finally {
+        await act(async () => {
+          pending.resolve();
+          await updating;
+        });
+      }
+      expect(commits.at(-1)).toEqual([true, false]);
+      expect(suspenseCommits.at(-1)).toBe(true);
+      expect(view.container.textContent).toBe("true");
+    },
+  );
+
+  test("a new bootstrap for the pending context releases loading before the fetch completes", async () => {
+    const client = create();
+    await client.initialize();
+    const pending = delayFlagsResponse();
+    const context = { user: { id: "bob" } };
+    const updating = client.setContext(context);
+    await pending.started;
+    const { result } = renderHook(
+      () => ({
+        loading: useIsLoading(),
+        value: useFlag("release"),
+      }),
+      { wrapper: clientProvider(client) },
+    );
+    expect(result.current.loading).toBe(true);
+    try {
+      act(() =>
+        client.applyBootstrappedState({
+          ...state(),
+          context,
+          flagStateVersion: 2,
+          flags: { release: selected(false, "false") },
+        }),
+      );
+      expect(result.current).toEqual({ loading: false, value: false });
+    } finally {
+      await act(async () => {
+        pending.resolve();
+        await updating;
+      });
+    }
+    expect(result.current).toEqual({ loading: false, value: false });
+  });
+
   test("reflects context loading without temporarily exposing the previous user's value", async () => {
     const pending = gate();
     server.use(
@@ -664,29 +948,24 @@ describe("provider and independent hooks", () => {
 });
 
 describe("opt-in hooks", () => {
+  function optInMetadata(userOptedIn: boolean) {
+    return {
+      optInEnabled: true,
+      optIn: {
+        name: "Try",
+        description: null,
+        userOptedIn,
+        companyOptedIn: false,
+        isOptedIn: userOptedIn,
+      },
+    };
+  }
+
   test("reports initial metadata loading for regular providers and retains the v2 value", async () => {
-    const pending = gate();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json({
-          ...response,
-          flags: {
-            release: {
-              ...selected(true),
-              optInEnabled: true,
-              optIn: {
-                name: "Try",
-                description: null,
-                userOptedIn: true,
-                companyOptedIn: false,
-                isOptedIn: true,
-              },
-            },
-          },
-        });
-      }),
-    );
+    const pending = delayFlagsResponse({
+      ...response,
+      flags: { release: { ...selected(true), ...optInMetadata(true) } },
+    });
     const { result } = renderHook(() => useOptInFlags(), {
       wrapper: provider(),
     });
@@ -700,18 +979,39 @@ describe("opt-in hooks", () => {
     });
   });
 
+  test.each([false, true])(
+    "commits matching direct and opt-in values (unbatched: %s)",
+    async (unbatched) => {
+      const release = { ...selected(false), ...optInMetadata(false) };
+      const client = create({ ...state(), flags: { release } });
+      await client.initialize();
+      const commits: [boolean, boolean, boolean][] = [];
+      renderHook(
+        () => {
+          const value = useFlag("release");
+          const { flags, isLoading } = useOptInFlags();
+          useLayoutEffect(() => {
+            commits.push([value, flags[0].value, isLoading]);
+          });
+        },
+        { wrapper: clientProvider(client) },
+      );
+      expect(commits.at(-1)).toEqual([false, false, false]);
+      commits.length = 0;
+      // React 17 can commit from the per-key callback before flagsUpdated fires.
+      if (unbatched) client.on("flagUpdated", () => flushSync(() => undefined));
+      act(() => {
+        React.startTransition(() => {
+          client.updateFlags({ release: { ...release, value: true } });
+        });
+      });
+      expect(commits).toEqual([[true, true, false]]);
+    },
+  );
+
   test("updates opt-in membership while an override keeps the value unchanged", async () => {
-    const optIn = {
-      name: "Try",
-      description: null,
-      userOptedIn: false,
-      companyOptedIn: false,
-      isOptedIn: false,
-    };
-    const initial = state();
-    initial.flags.release.optInEnabled = true;
-    initial.flags.release.optIn = optIn;
-    const client = create(initial);
+    const release = { ...selected(true), ...optInMetadata(false) };
+    const client = create({ ...state(), flags: { release } });
     client.setFlagOverride("release", false);
     await client.initialize();
     server.use(
@@ -722,13 +1022,7 @@ describe("opt-in hooks", () => {
         HttpResponse.json({
           ...response,
           flagStateVersion: 2,
-          flags: {
-            release: {
-              ...selected(true),
-              optInEnabled: true,
-              optIn: { ...optIn, userOptedIn: true, isOptedIn: true },
-            },
-          },
+          flags: { release: { ...selected(true), ...optInMetadata(true) } },
         }),
       ),
     );
@@ -758,14 +1052,55 @@ describe("opt-in hooks", () => {
     expect(result.current.optIn.flags[0].value).toBe(false);
   });
 
+  test("keeps metadata loading while a raw update triggers an opt-in refresh", async () => {
+    const release = { ...selected(true), ...optInMetadata(true) };
+    const client = create({ ...state(), flags: { release } });
+    await client.initialize();
+    const pending = delayFlagsResponse({
+      ...response,
+      flagStateVersion: 2,
+      flags: { release },
+    });
+    const { result } = renderHook(() => useOptInFlags(), {
+      wrapper: clientProvider(client),
+    });
+    expect(result.current.flags).toHaveLength(1);
+    act(() => client.updateFlags({ release: selected(true) }, true, 2));
+    try {
+      expect(result.current.isLoading).toBe(true);
+    } finally {
+      pending.resolve();
+    }
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.flags).toHaveLength(1);
+  });
+
+  test("stopping during a context fetch does not restart opt-in loading", async () => {
+    const client = create({ ...state(), flags: {} });
+    await client.initialize();
+    const pending = delayFlagsResponse();
+    const { result } = renderHook(() => useOptInFlags(), {
+      wrapper: clientProvider(client),
+    });
+    let updating!: Promise<void>;
+    act(() => {
+      updating = client.setContext({ user: { id: "bob" } });
+    });
+    expect(result.current.isLoading).toBe(true);
+    try {
+      await act(() => client.stop());
+      expect(result.current.isLoading).toBe(false);
+    } finally {
+      await act(async () => {
+        pending.resolve();
+        await updating;
+      });
+    }
+    expect(result.current.isLoading).toBe(false);
+  });
+
   test("preserves opt-in Suspense and releases it after metadata failure", async () => {
-    const pending = gate();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json({}, { status: 503 });
-      }),
-    );
+    const pending = delayFlagsResponse({}, 503);
     function Flags() {
       const { flags } = useOptInFlags();
       return <span>{flags.length} flags</span>;
@@ -790,13 +1125,7 @@ describe("opt-in hooks", () => {
   });
 
   test("allows a single opt-in hook to opt out of provider Suspense", async () => {
-    const pending = gate();
-    server.use(
-      http.get(/\/flags\/evaluated$/, async () => {
-        await pending.promise;
-        return HttpResponse.json({ ...response, flags: {} });
-      }),
-    );
+    const pending = delayFlagsResponse({ ...response, flags: {} });
     const { result } = renderHook(() => useOptInFlags({ suspense: false }), {
       wrapper: provider({ suspense: true }),
     });

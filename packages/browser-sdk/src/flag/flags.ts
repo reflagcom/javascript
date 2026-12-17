@@ -7,12 +7,11 @@ import {
   copyContext,
   ReflagContext,
 } from "../context";
+import { HooksManager } from "../hooksManager";
 import { HttpClient } from "../httpClient";
 import { Logger, loggerWithPrefix } from "../logger";
 import RateLimiter from "../rateLimiter";
 import { getDefaultStorageAdapter, StorageAdapter } from "../storage";
-import { createAbortController } from "../utils/abortController";
-import { createEventTarget } from "../utils/eventTarget";
 import { logResponseError, parseResponseError } from "../utils/responseError";
 import { retryOnThrow } from "../utils/retry";
 import { isValidBootstrapSnapshot } from "./bootstrap";
@@ -91,6 +90,38 @@ export type RawFlag = {
 };
 export type RawFlags = Record<string, RawFlag>;
 export type FlagValues = Record<string, FlagValue | undefined>;
+
+/** An initial flag, a change to its effective JSON value, or a removal. */
+export type FlagUpdatedEvent = {
+  readonly key: string;
+  /** The evaluated result including overrides, or undefined on removal. */
+  readonly flag: RawFlag | undefined;
+};
+
+// Compare validated flag data by its own keys. `constructor` is ordinary JSON,
+// not a reliable way to identify an object's type.
+function equalFlagData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a)) {
+    return (
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((value, index) => equalFlagData(value, b[index]))
+    );
+  }
+  if (!isObject(a) || !isObject(b)) return false;
+  // The initial empty map and the first evaluated snapshot have distinct prototypes.
+  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(b, key) &&
+        equalFlagData(a[key], b[key]),
+    )
+  );
+}
 
 type Config = {
   timeoutMs: number;
@@ -193,9 +224,15 @@ export type BootstrappedState = {
   flagStateVersion?: number;
 };
 
+type FlagUpdateBatch = {
+  changes: FlagUpdatedEvent[];
+  raw?: RawFlags;
+};
+
 type FlagsClientOptions = Partial<Config> & {
   bootstrappedState?: Omit<BootstrappedState, "context">;
   cache?: FlagCache;
+  hooks?: HooksManager;
   rateLimiter?: RateLimiter;
   storage?: StorageAdapter;
   enqueueBulkEvent?: (event: BulkEvent) => Promise<void>;
@@ -206,6 +243,7 @@ type FlagsClientOptions = Partial<Config> & {
  */
 export class FlagsClient {
   private initialized = false;
+  private stopped = false;
   private bootstrapped = false;
   private initializationComplete = false;
   private flagStateAvailable = false;
@@ -217,8 +255,17 @@ export class FlagsClient {
   private fetchedFlags: RawFlags = {};
   private fetchedFlagStateVersion: number | undefined;
   private fetchedFlagsContextVersion = 0;
-  private flagOverrides: FlagOverrides = {};
+  private readonly flagOverrides: Record<string, FlagValue> =
+    Object.create(null);
+  private pendingOverrideKeys?: Set<string> = new Set();
+  private overrideReadFailed = false;
+  private readonly overrideWrites: string[] = [];
   private flags: RawFlags = {};
+  private optInFlagsRevision = 0;
+  private readonly flagValueTokens = new Map<string, object>();
+  private readonly hooks: HooksManager;
+  private readonly pendingFlagUpdates: FlagUpdateBatch[] = [];
+  private pendingInitialKeys?: Set<string>;
   private contextFetchVersion = 0;
   private optInMetadata: Record<string, RawFlagOptIn> = Object.create(null);
   private lastUpdatedOptInMetadata: Record<string, RawFlagOptIn> =
@@ -233,7 +280,6 @@ export class FlagsClient {
   private optInMetadataRefresh:
     | {
         contextVersion: number;
-        id: object;
         promise: Promise<void>;
       }
     | undefined;
@@ -243,9 +289,6 @@ export class FlagsClient {
 
   private config: Config = DEFAULT_FLAGS_CONFIG;
 
-  private eventTarget = createEventTarget();
-  private abortController = createAbortController();
-
   constructor(
     private httpClient: HttpClient,
     private context: ReflagContext,
@@ -253,6 +296,7 @@ export class FlagsClient {
     {
       bootstrappedState,
       cache,
+      hooks = new HooksManager(),
       rateLimiter,
       storage,
       enqueueBulkEvent,
@@ -271,7 +315,10 @@ export class FlagsClient {
     this.rateLimiter =
       rateLimiter ?? new RateLimiter(FLAG_EVENTS_PER_MIN, this.logger);
     this.enqueueBulkEvent = enqueueBulkEvent;
-    this.storage = (cache ? undefined : storage) ?? getDefaultStorageAdapter();
+    this.hooks = hooks;
+    this.storage =
+      (cache ? undefined : storage) ??
+      getDefaultStorageAdapter(storageOverridesKey);
     this.cache =
       cache ??
       this.setupCache(this.config.staleTimeMs, this.config.expireTimeMs);
@@ -291,33 +338,39 @@ export class FlagsClient {
     }
   }
 
-  async initialize() {
+  async initialize(onInitializing?: () => void) {
+    const restarting = this.stopped;
+    this.stopped = false;
     if (this.initialized) {
-      this.logger.warn("flags client already initialized");
+      // Resume live updates without reloading or replaying the initial snapshot.
+      if (restarting) onInitializing?.();
+      else this.logger.warn("flags client already initialized");
       return;
     }
     this.initialized = true;
 
     let initializationSucceeded = false;
     try {
-      const cachedOverrides = await this.getOverridesCache();
-      if (Object.keys(cachedOverrides).length > 0) {
-        this.flagOverrides = { ...cachedOverrides, ...this.flagOverrides };
-      }
+      // State listeners can publish local edits before storage starts.
+      const initialKeys = new Set(Object.keys(this.flags));
+      this.pendingInitialKeys = initialKeys;
+      onInitializing?.();
+      await this.loadOverrides();
 
       if (!this.bootstrapped) {
-        const requestContextVersion = this.contextFetchVersion;
-        this.applyFetchedFlagsResult(
-          await this.maybeFetchFlags(requestContextVersion),
-          true,
-          requestContextVersion,
-        );
+        const version = this.contextFetchVersion;
+        const result = await this.maybeFetchFlags(version);
+        if (
+          this.shouldApplyFetchedFlagsResult(result.flagStateVersion, version)
+        )
+          this.storeFetchedFlags(result.flags, result.flagStateVersion);
       }
-
-      // Apply overrides and trigger update if flags have changed
-      this.updateFlags();
+      // Bootstrap, preloaded contexts and existing overrides can all make a
+      // value readable before initialization. Include those in the same batch.
+      this.updateFlags(true, initialKeys);
       initializationSucceeded = true;
     } finally {
+      this.pendingInitialKeys = undefined;
       this.initializationComplete = true;
 
       if (this.optInFlagsRequested) {
@@ -334,9 +387,17 @@ export class FlagsClient {
    * Stop the client.
    */
   public stop() {
-    this.supersedeOptInFlagsLoading(false);
+    // The final loading notification can synchronously re-read opt-in flags.
+    this.stopped = true;
+    this.optInFlagsRequested = false;
+    this.optInFlagsLoadingGeneration++;
+    this.setOptInFlagsLoading(false);
     this.contextFetchVersion++;
-    this.abortController.abort();
+    this.pendingFlagUpdates.length = 0;
+  }
+
+  getFlagValueToken(key: string) {
+    return this.flagValueTokens.get(key);
   }
 
   getFlag(key: string): RawFlag | undefined {
@@ -362,6 +423,7 @@ export class FlagsClient {
   }
 
   requestOptInFlags() {
+    if (this.stopped) return;
     this.optInFlagsRequested = true;
 
     if (
@@ -381,11 +443,8 @@ export class FlagsClient {
     return this.optInFlagsLoading;
   }
 
-  onOptInFlagsLoadingUpdated(callback: (isLoading: boolean) => void) {
-    const listener = () => callback(this.optInFlagsLoading);
-    this.eventTarget.addEventListener("optInFlagsLoadingUpdated", listener, {
-      signal: this.abortController.signal,
-    });
+  getOptInFlagsRevision() {
+    return this.optInFlagsRevision;
   }
 
   resetOptInMetadataRefresh() {
@@ -437,28 +496,31 @@ export class FlagsClient {
       return;
     }
 
+    // Loading listeners can synchronously read the snapshot and request metadata
+    // again. They must see the pending refresh before the first notification.
     this.optInMetadataRefreshAttemptContextVersion = contextVersion;
-    this.ensureOptInFlagsLoading();
-    const loadingGeneration = this.optInFlagsLoadingGeneration;
-    const id = {};
-    const promise = (async () => {
-      try {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => {
+      resolve = done;
+    });
+    this.optInMetadataRefresh = { contextVersion, promise };
+    const loadingGeneration = this.ensureOptInFlagsLoading();
+    try {
+      if (contextVersion === this.contextFetchVersion) {
         await this.fetchOptInMetadata(
           this.fetchedFlagStateVersion,
           contextVersion,
         );
-      } catch (error) {
-        this.logger.error("error refreshing opt-in flag metadata", error);
-      } finally {
-        if (this.optInMetadataRefresh?.id === id) {
-          this.optInMetadataRefresh = undefined;
-        }
-        this.finishOptInFlagsLoading(loadingGeneration);
       }
-    })();
-
-    this.optInMetadataRefresh = { contextVersion, id, promise };
-    return promise;
+    } catch (error) {
+      this.logger.error("error refreshing opt-in flag metadata", error);
+    } finally {
+      if (this.optInMetadataRefresh?.promise === promise) {
+        this.optInMetadataRefresh = undefined;
+      }
+      resolve();
+      this.finishOptInFlagsLoading(loadingGeneration);
+    }
   }
 
   setContextWithoutFetch(
@@ -488,6 +550,14 @@ export class FlagsClient {
     triggerEvent = true,
     flagStateVersion?: number,
   ) {
+    this.storeFetchedFlags(fetchedFlags, flagStateVersion);
+    this.updateFlags(triggerEvent);
+  }
+
+  private storeFetchedFlags(
+    fetchedFlags: BootstrappedState["flags"],
+    flagStateVersion?: number,
+  ) {
     const validated = parseAPIFlagsResponse(fetchedFlags, true);
     if (
       !validated ||
@@ -504,7 +574,6 @@ export class FlagsClient {
     this.optInMetadataFetchVersion++;
     this.setOptInMetadata(validated, flagStateVersion);
     this.warnMissingFlagContextFields(validated);
-    this.updateFlags(triggerEvent);
   }
 
   private shouldApplyFetchedFlagsResult(
@@ -533,8 +602,7 @@ export class FlagsClient {
 
   private applyFetchedFlagsResult(
     result: FetchedFlagsResult,
-    triggerEvent = true,
-    requestContextVersion = this.contextFetchVersion,
+    requestContextVersion: number,
   ) {
     if (
       !this.shouldApplyFetchedFlagsResult(
@@ -545,7 +613,7 @@ export class FlagsClient {
       return false;
     }
 
-    this.setFetchedFlags(result.flags, triggerEvent, result.flagStateVersion);
+    this.setFetchedFlags(result.flags, true, result.flagStateVersion);
     return true;
   }
 
@@ -568,7 +636,7 @@ export class FlagsClient {
         return false;
       }
 
-      this.applyFetchedFlagsResult(fetchedFlags, true, requestVersion);
+      this.applyFetchedFlagsResult(fetchedFlags, requestVersion);
       if (this.optInFlagsRequested) await this.refreshOptInMetadataIfNeeded();
       return true;
     } finally {
@@ -578,56 +646,83 @@ export class FlagsClient {
     }
   }
 
-  updateFlags(triggerEvent = true) {
-    const updatedFlags = this.mergeFlags(this.fetchedFlags, this.flagOverrides);
+  updateFlags(triggerEvent = true, initialKeys?: ReadonlySet<string>) {
+    const updatedFlags = this.mergeFlags();
     // Overrides hide fetched metadata, but opt-in subscribers still need updates.
-    if (
-      deepEqual(this.flags, updatedFlags) &&
-      deepEqual(this.lastUpdatedOptInMetadata, this.optInMetadata)
-    )
-      return;
+    const rawChanged =
+      !equalFlagData(this.flags, updatedFlags) ||
+      !equalFlagData(this.lastUpdatedOptInMetadata, this.optInMetadata);
+    if (!rawChanged && !initialKeys) return;
+    const previous = this.flags;
     this.flags = updatedFlags;
     this.lastUpdatedOptInMetadata = this.optInMetadata;
-    if (triggerEvent) this.triggerFlagsUpdated();
+    if (rawChanged) this.optInFlagsRevision++;
+
+    // Presence matters even for unresolved flags with an undefined value.
+    // Silent updates advance the snapshot without notifying listeners.
+    const changes: FlagUpdatedEvent[] = [];
+    for (const key of new Set([
+      ...Object.keys(previous),
+      ...Object.keys(updatedFlags),
+      ...(initialKeys ?? []),
+    ])) {
+      const flag = updatedFlags[key];
+      const previousToken = this.flagValueTokens.get(key);
+      if (
+        flag &&
+        previousToken &&
+        equalFlagData(previous[key].value, flag.value)
+      ) {
+        if (!initialKeys?.has(key)) continue;
+      } else if (flag) {
+        this.flagValueTokens.set(key, {});
+      } else {
+        this.flagValueTokens.delete(key);
+      }
+      // A replacement snapshot can arrive before saved overrides. Keep raw
+      // updates immediate, but only publish keys already edited locally.
+      if (this.pendingInitialKeys && !initialKeys) {
+        if (
+          triggerEvent &&
+          !this.overrideReadFailed &&
+          this.pendingOverrideKeys &&
+          !this.pendingOverrideKeys.has(key)
+        ) {
+          this.pendingInitialKeys.add(key);
+          continue;
+        }
+        if (!triggerEvent && flag) this.pendingInitialKeys.add(key);
+        else this.pendingInitialKeys.delete(key);
+      }
+      if (triggerEvent) changes.push({ key, flag });
+    }
+    if (triggerEvent)
+      this.publishFlagUpdates({
+        changes,
+        raw: rawChanged ? updatedFlags : undefined,
+      });
   }
 
   setFlagOverride(key: string, value: FlagValue | undefined) {
     if (value !== undefined && !isFlagValue(value))
       throw new Error("setFlagOverride: value must be JSON or undefined");
-    if (value === undefined) {
-      delete this.flagOverrides[key];
+    if (value === undefined) delete this.flagOverrides[key];
+    else this.flagOverrides[key] = copyJSON(value);
+    // Do not replace the persisted map until its other entries are known.
+    if (this.pendingOverrideKeys) {
+      this.pendingOverrideKeys.add(key);
+      if (this.overrideReadFailed)
+        void this.loadOverrides().then(() => this.updateFlags());
     } else {
-      Object.defineProperty(this.flagOverrides, key, {
-        value: copyJSON(value),
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
+      void this.persistOverrides();
     }
-    // TODO(next major): make this async and await storage persistence.
-    void this.setOverridesCache(this.flagOverrides);
 
     this.updateFlags();
   }
 
   getFlagOverride(key: string): FlagValue | undefined {
-    const value = Object.prototype.hasOwnProperty.call(this.flagOverrides, key)
-      ? this.flagOverrides[key]
-      : undefined;
+    const value = this.flagOverrides[key];
     return value === undefined ? undefined : copyJSON(value);
-  }
-
-  /**
-   * Register a callback to be called when the flags are updated.
-   * Flags are not guaranteed to have actually changed when the callback is called.
-   *
-   * @param callback this will be called when the flags are updated.
-   * @returns a function that can be called to remove the listener
-   */
-  onUpdated(callback: () => void) {
-    this.eventTarget.addEventListener("flagsUpdated", callback, {
-      signal: this.abortController.signal,
-    });
   }
 
   /**
@@ -794,7 +889,7 @@ export class FlagsClient {
     const result = await this.fetchFlags(waitForVersion);
     if (
       !result ||
-      !this.applyFetchedFlagsResult(result, true, requestContextVersion)
+      !this.applyFetchedFlagsResult(result, requestContextVersion)
     ) {
       return;
     }
@@ -813,40 +908,65 @@ export class FlagsClient {
     }
   }
 
-  private async setOverridesCache(overrides: FlagOverrides) {
-    try {
-      await this.storage.setItem(
-        storageOverridesKey,
-        JSON.stringify(overrides),
-      );
-    } catch (error) {
-      this.logger.warn(
-        "storing flag overrides failed, overrides won't persist",
-        error,
-      );
+  private async persistOverrides() {
+    // Capture each edit now, but let only the first caller drain the queue.
+    if (this.overrideWrites.push(JSON.stringify(this.flagOverrides)) > 1)
+      return;
+    while (this.overrideWrites.length) {
+      try {
+        await this.storage.setItem(storageOverridesKey, this.overrideWrites[0]);
+      } catch (error) {
+        this.logger.warn(
+          "storing flag overrides failed, overrides won't persist",
+          error,
+        );
+      } finally {
+        this.overrideWrites.shift();
+      }
     }
   }
 
-  private async getOverridesCache(): Promise<FlagOverrides> {
+  private async loadOverrides() {
+    const pending = this.pendingOverrideKeys;
+    if (!pending) return;
+    this.overrideReadFailed = false;
+    let stored: string | null;
     try {
-      const overridesStored = await this.storage.getItem(storageOverridesKey);
-      const overrides = JSON.parse(overridesStored || "{}");
-      if (!isObject(overrides) || !isFlagValue(overrides))
-        throw new Error("invalid overrides");
-      return overrides as FlagOverrides;
+      stored = await this.storage.getItem(storageOverridesKey);
     } catch (error) {
+      // Keep local edits in memory and retry on the next edit. Writing now
+      // would discard saved overrides we have not been able to read.
+      this.overrideReadFailed = true;
       this.logger.warn("getting flag overrides failed", error);
-      return {};
+      return;
     }
+
+    try {
+      const cached = JSON.parse(stored || "{}");
+      if (!isObject(cached) || !isFlagValue(cached))
+        throw new Error("invalid overrides");
+      // Local edits, including removals, take precedence over stored values.
+      for (const [key, value] of Object.entries(cached)) {
+        if (!pending.has(key)) this.flagOverrides[key] = value;
+      }
+    } catch (error) {
+      this.logger.warn("invalid cached flag overrides", error);
+    }
+    this.pendingOverrideKeys = undefined;
+    if (pending.size) void this.persistOverrides();
   }
 
   private async maybeFetchFlags(
-    requestContextVersion = this.contextFetchVersion,
+    requestContextVersion: number,
   ): Promise<FetchedFlagsResult> {
     if (this.config.offline) return { flags: {} };
 
     const cacheKey = this.fetchParams().toString();
     const cachedItem = await this.cache.get(cacheKey);
+    // fetchFlags reads the current context. Never pair a newer context with
+    // the cache key captured before this asynchronous read.
+    if (requestContextVersion !== this.contextFetchVersion)
+      return { flags: {} };
 
     if (cachedItem) {
       if (!cachedItem.stale) return cachedItem;
@@ -858,7 +978,7 @@ export class FlagsClient {
           .then(async (result) => {
             if (!result) return;
 
-            this.applyFetchedFlagsResult(result, true, requestContextVersion);
+            this.applyFetchedFlagsResult(result, requestContextVersion);
             await this.persistSnapshot(cacheKey, result);
           })
           .catch(() => {
@@ -918,7 +1038,7 @@ export class FlagsClient {
     if (!this.setOptInMetadata(result.flags, result.flagStateVersion))
       return false;
     this.updateFlags(false);
-    this.triggerFlagsUpdated();
+    this.publishFlagUpdates({ changes: [], raw: this.flags });
     return true;
   }
 
@@ -958,16 +1078,14 @@ export class FlagsClient {
   }
 
   private ensureOptInFlagsLoading() {
-    if (!this.optInFlagsLoading) {
-      this.startOptInFlagsLoading();
-    }
+    if (!this.optInFlagsLoading) return this.startOptInFlagsLoading();
     return this.optInFlagsLoadingGeneration;
   }
 
   private startOptInFlagsLoading() {
-    this.optInFlagsLoadingGeneration += 1;
+    const generation = ++this.optInFlagsLoadingGeneration;
     this.setOptInFlagsLoading(true);
-    return this.optInFlagsLoadingGeneration;
+    return generation;
   }
 
   private finishOptInFlagsLoading(generation: number) {
@@ -975,42 +1093,60 @@ export class FlagsClient {
     this.setOptInFlagsLoading(false);
   }
 
-  private supersedeOptInFlagsLoading(isLoading: boolean) {
-    this.optInFlagsLoadingGeneration += 1;
-    this.setOptInFlagsLoading(isLoading);
-  }
-
   private setOptInFlagsLoading(isLoading: boolean) {
     if (this.optInFlagsLoading === isLoading) return;
 
     this.optInFlagsLoading = isLoading;
-    this.eventTarget.dispatchEvent({ type: "optInFlagsLoadingUpdated" });
+    this.optInFlagsRevision++;
+    this.hooks.trigger("optInFlagsLoadingUpdated", isLoading, (error) =>
+      this.logger.error("error in optInFlagsLoadingUpdated listener", error),
+    );
   }
 
-  private mergeFlags(fetchedFlags: RawFlags, overrides: FlagOverrides) {
-    const mergedFlags: RawFlags = Object.create(null);
-    for (const key of new Set([
-      ...Object.keys(fetchedFlags),
-      ...Object.keys(overrides),
-    ])) {
-      const value = Object.prototype.hasOwnProperty.call(overrides, key)
-        ? overrides[key]
-        : undefined;
-      mergedFlags[key] =
-        value === undefined
-          ? fetchedFlags[key]
-          : {
-              value: copyJSON(value),
-              resolved: false,
-              ruleResults: [],
-              errors: [],
-            };
+  private mergeFlags(): RawFlags {
+    // Both maps treat keys such as `__proto__` and `constructor` as data.
+    const flags: RawFlags = Object.assign(
+      Object.create(null),
+      this.fetchedFlags,
+    );
+    for (const [key, value] of Object.entries(this.flagOverrides)) {
+      flags[key] = {
+        value: copyJSON(value),
+        resolved: false,
+        ruleResults: [],
+        errors: [],
+      };
     }
-    return mergedFlags;
+    return flags;
   }
 
-  private triggerFlagsUpdated() {
-    this.eventTarget.dispatchEvent({ type: "flagsUpdated" });
+  private publishFlagUpdates(batch: FlagUpdateBatch) {
+    if (this.stopped) return;
+    // Nested overrides append a batch. Finish the current values and their
+    // original raw snapshot before delivering the next batch.
+    if (this.pendingFlagUpdates.push(batch) > 1) return;
+    try {
+      for (const { changes, raw } of this.pendingFlagUpdates) {
+        for (const { key, flag } of changes) {
+          if (this.stopped) return;
+          if (!this.hooks.hasListeners("flagUpdated")) continue;
+          this.hooks.trigger(
+            "flagUpdated",
+            // All listeners share the envelope. Keep the routing key stable.
+            Object.freeze({ key, flag: flag && copyJSON(flag) }),
+            (error) =>
+              this.logger.error("error in flagUpdated listener", error),
+          );
+        }
+        if (!this.stopped && raw && this.hooks.hasListeners("flagsUpdated")) {
+          this.hooks.trigger("flagsUpdated", copyJSON(raw), (error) =>
+            this.logger.error("error in flagsUpdated listener", error),
+          );
+        }
+      }
+    } finally {
+      this.pendingFlagUpdates.length = 0;
+    }
   }
 
   private setupCache(staleTimeMs = 0, expireTimeMs = FLAGS_EXPIRE_MS) {

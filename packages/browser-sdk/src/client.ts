@@ -428,7 +428,9 @@ function shouldShowToolbar(opts: InitOptions) {
  */
 export class ReflagClient {
   private state: State = "idle";
-  private contextUpdateLoading = false;
+  private contextUpdate?: symbol;
+  private initialLoadComplete = false;
+  private resumeInitialization?: () => void;
   private readonly publishableKey: string;
   private context: ReflagContext;
   private config: Config;
@@ -451,7 +453,7 @@ export class ReflagClient {
 
   public readonly logger: Logger;
 
-  private readonly hooks: HooksManager;
+  private readonly hooks = new HooksManager();
 
   private toolbarToggleShown = false;
 
@@ -568,6 +570,7 @@ export class ReflagClient {
         timeoutMs: opts.timeoutMs,
         offline: this.config.offline,
         storage: opts.storage,
+        hooks: this.hooks,
         enqueueBulkEvent: bulkQueue
           ? (event) => bulkQueue.enqueue(event)
           : undefined,
@@ -582,15 +585,6 @@ export class ReflagClient {
         typeof opts.toolbar === "object" ? opts.toolbar.position : undefined;
       this.showToolbarToggle(position);
     }
-
-    // Register hooks
-    this.hooks = new HooksManager();
-    this.flagsClient.onUpdated(() => {
-      this.hooks.trigger("flagsUpdated", this.flagsClient.getFlags());
-    });
-    this.flagsClient.onOptInFlagsLoadingUpdated((isLoading) => {
-      this.hooks.trigger("optInFlagsLoadingUpdated", isLoading);
-    });
   }
 
   /**
@@ -603,9 +597,10 @@ export class ReflagClient {
       this.logger.warn(`"Reflag client already ${this.state}`);
       return;
     }
-    this.setState("initializing");
-
     const start = Date.now();
+    const flagsReady = this.flagsClient.initialize(() =>
+      this.setState("initializing"),
+    );
     const wantsPubSub = this.wantsPubSub();
     const hasPubSubTransport = this.hasPubSubTransport();
 
@@ -615,7 +610,8 @@ export class ReflagClient {
       );
     }
 
-    await this.flagsClient.initialize();
+    await flagsReady;
+    if (this.getState() === "stopped") return;
 
     // Open SSE after the initial flag load. The pubsub server replays the
     // latest flag-update message, including `flagStateVersion`, so
@@ -629,8 +625,6 @@ export class ReflagClient {
         this.logger.error("error initializing pubsub", e);
       });
     }
-    this.reconcileFlagsWithLatestPubSubVersion();
-
     if (!this.config.bootstrapped) {
       if (this.context.user && this.config.enableTracking) {
         this.user().catch((e) => {
@@ -645,6 +639,16 @@ export class ReflagClient {
       }
     }
 
+    // A listener can switch contexts while the initial flags are published.
+    // Wait for the latest context, not a superseded request that may be slow.
+    while (this.contextUpdate) {
+      await new Promise<void>((resolve) => {
+        this.resumeInitialization = resolve;
+      });
+    }
+    if (this.getState() === "stopped") return;
+    this.initialLoadComplete = true;
+    this.reconcileFlagsWithLatestPubSubVersion();
     this.logger.info(
       "Reflag initialized in " +
         Math.round(Date.now() - start) +
@@ -697,10 +701,16 @@ export class ReflagClient {
 
     this.flagsClient.stop();
     this.setState("stopped");
+    this.finishContextUpdate(this.contextUpdate);
   }
 
   getState() {
     return this.state;
+  }
+
+  /** Distinguish a context change from first initialization. @internal */
+  getIsUpdatingContext() {
+    return this.contextUpdate !== undefined;
   }
 
   /**
@@ -879,15 +889,19 @@ export class ReflagClient {
       void this.bulkQueue?.flush();
     }
 
-    const shouldTrackLoading = this.state === "initialized";
-    if (shouldTrackLoading) {
-      this.contextUpdateLoading = true;
-      this.setState("initializing");
-    }
-
-    const didApply = await this.flagsClient.setContext(this.context);
-    if (didApply) {
-      this.finishContextUpdate();
+    // A reactive client can proxy context objects, but not a primitive token.
+    const update = Symbol();
+    try {
+      if (this.state === "initialized" || this.state === "initializing") {
+        const startsLoading = !this.contextUpdate;
+        this.contextUpdate = update;
+        if (startsLoading) this.setState("initializing");
+        // A state listener may already have supplied a newer context or bootstrap.
+        if (this.contextUpdate !== update) return;
+      }
+      await this.flagsClient.setContext(newContext);
+    } finally {
+      this.finishContextUpdate(update);
     }
   }
 
@@ -933,6 +947,7 @@ export class ReflagClient {
       (incomingFlagStateVersion === undefined ||
         incomingFlagStateVersion < latestKnownFlagStateVersion);
 
+    const pendingUpdate = this.contextUpdate;
     this.context = newContext;
     this.flagsClient.setContextWithoutFetch(
       newContext,
@@ -947,10 +962,8 @@ export class ReflagClient {
         incomingFlagStateVersion,
       );
       this.flagsClient.markBootstrappedStateApplied();
-    }
-
-    if (contextChanged) {
-      this.finishContextUpdate();
+      // An accepted snapshot also invalidates a fetch for the same context.
+      this.finishContextUpdate(pendingUpdate);
     }
 
     if (!contextChanged) {
@@ -968,14 +981,14 @@ export class ReflagClient {
       }
     }
 
-    this.reconcileFlagsWithLatestPubSubVersion();
+    if (!pendingUpdate) this.reconcileFlagsWithLatestPubSubVersion();
   }
 
   /**
    * Update the flags.
    *
    * @param flags The flags to update.
-   * @param triggerEvent Whether to trigger the `flagsUpdated` event.
+   * @param triggerEvent Whether to notify `flagUpdated` and `flagsUpdated` listeners.
    */
   updateFlags(
     flags: BootstrappedState["flags"],
@@ -1143,6 +1156,15 @@ export class ReflagClient {
     );
   }
 
+  /**
+   * Stable identity for framework subscriptions. Checking for a missed update
+   * must not copy all results or record an application read.
+   * @internal
+   */
+  getFlagValueToken(key: string) {
+    return this.flagsClient.getFlagValueToken(key);
+  }
+
   /** Owned evaluated diagnostics; inspecting these is not an application read. */
   getFlagResults(): RawFlags {
     return this.flagsClient.getFlags();
@@ -1193,6 +1215,11 @@ export class ReflagClient {
    */
   refresh() {
     return this.flagsClient.refreshFlags();
+  }
+
+  /** Check-free snapshot version including metadata and loading changes. @internal */
+  getOptInFlagsRevision() {
+    return this.flagsClient.getOptInFlagsRevision();
   }
 
   /**
@@ -1429,18 +1456,22 @@ export class ReflagClient {
     });
   }
 
-  private finishContextUpdate() {
-    if (!this.contextUpdateLoading) return;
-
-    this.contextUpdateLoading = false;
-    if (this.state === "initializing") {
+  private finishContextUpdate(update: symbol | undefined) {
+    if (!update || update !== this.contextUpdate) return;
+    this.contextUpdate = undefined;
+    this.resumeInitialization?.();
+    this.resumeInitialization = undefined;
+    if (this.initialLoadComplete && this.state === "initializing") {
+      this.reconcileFlagsWithLatestPubSubVersion();
       this.setState("initialized");
     }
   }
 
   private setState(state: State) {
     this.state = state;
-    this.hooks.trigger("stateUpdated", state);
+    this.hooks.trigger("stateUpdated", state, (error) =>
+      this.logger.error("error in stateUpdated listener", error),
+    );
   }
 
   private sendCheckEvent(checkEvent: CheckEvent) {

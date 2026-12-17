@@ -38,6 +38,7 @@ export type {
 export type {
   CheckEvent,
   CompanyContext,
+  FlagUpdatedEvent,
   SetOptInOptions,
   TrackEvent,
   UserContext,

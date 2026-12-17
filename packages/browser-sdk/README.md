@@ -509,31 +509,36 @@ reflagClient.track("huddle", { voiceHuddle: true });
 
 ## Event listeners
 
-Event listeners allow for capturing various events occurring in the `ReflagClient`. This is useful to build integrations with other system or for various debugging purposes. The available events are:
+Use `flagUpdated` to react to individual flag values. Subscribe before `initialize()` to receive each initial flag, including bootstrapped values after cached overrides are applied. Later subscribers don't receive a replay.
 
+```ts
+const unsubscribe = reflagClient.on("flagUpdated", ({ key, flag }) => {
+  if (key !== "huddle") return;
+  if (flag === undefined) {
+    console.log("Flag removed");
+  } else {
+    console.log("Current value:", flag.value);
+  }
+});
+
+await reflagClient.initialize();
+// Call unsubscribe() when you're done listening.
+```
+
+After initialization, `flagUpdated` fires when a flag is added or removed, or its JSON value changes, including local overrides. `flag` is the evaluated result, so you can inspect it without recording a check. A `null` value is different from a removed flag.
+
+Other events include:
+
+- `flagsUpdated`: The full set of evaluated results, including updates to selection, diagnostics or opt-in metadata even when values stay the same. Identical results are skipped.
 - `check`: Your code read a flag with `getFlag()` or `getFlags()`
-- `flagsUpdated`: Flags were updated. Either because they were loaded as part of initialization or because the user/company updated
 - `optInFlagsLoadingUpdated`: The opt-in flag loading state changed
 - `user`: User information updated (similar to the `identify` call used in tracking terminology)
 - `company`: Company information updated (sometimes to the `group` call used in tracking terminology)
 - `track`: Track event occurred.
 
-Use the `on()` method to add an event listener to respond to certain events. See the API reference for details on each hook.
+If a listener changes an override, the client finishes delivering the current `flagUpdated` events and `flagsUpdated` snapshot before notifying listeners about the override. Errors in these listeners, `stateUpdated` and `optInFlagsLoadingUpdated` are logged without interrupting other listeners or initialization.
 
-```ts
-import { ReflagClient, CheckEvent, RawFlags } from "@reflag/browser-sdk";
-
-const client = new ReflagClient({
-  // options
-});
-
-// or add the hooks after construction:
-const unsub = client.on("check", (check: CheckEvent) =>
-  console.log(`Check event ${check}`),
-);
-// use the returned function to unsubscribe, or call `off()` with the same arguments again
-unsub();
-```
+To stop listening, call the function returned by `on()` or pass the same event name and handler to `off()`.
 
 ## Zero PII
 

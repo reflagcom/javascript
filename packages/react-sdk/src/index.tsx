@@ -1,6 +1,5 @@
 "use client";
 
-import { deepEqual } from "fast-equals";
 import React, {
   createContext,
   ReactNode,
@@ -17,6 +16,7 @@ import {
   BootstrappedState as BrowserBootstrappedState,
   CheckEvent,
   CompanyContext,
+  FlagUpdatedEvent,
   HookArgs,
   InitOptions,
   Logger,
@@ -44,6 +44,7 @@ const useIsomorphicLayoutEffect =
 export type {
   CheckEvent,
   CompanyContext,
+  FlagUpdatedEvent,
   SetOptInOptions,
   StorageAdapter,
   TrackEvent,
@@ -146,72 +147,57 @@ const reflagClientBootstrappedStates = new WeakMap<
   BrowserBootstrappedState
 >();
 
-type ComparedContextPairs = WeakMap<object, WeakSet<object>>;
-
-function markContextPairCompared(
-  a: object,
-  b: object,
-  compared: ComparedContextPairs,
+// Flags and context can contain any JSON keys, including `constructor`.
+function jsonValueEqual(
+  a: unknown,
+  b: unknown,
+  compared?: WeakMap<object, WeakSet<object>>,
 ): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+
+  // Provider context can contain cycles before the client validates it.
+  compared ??= new WeakMap();
   const matches = compared.get(a);
   if (matches?.has(b)) return true;
   if (matches) matches.add(b);
   else compared.set(a, new WeakSet([b]));
-  return false;
-}
 
-function contextValueEqual(
-  a: unknown,
-  b: unknown,
-  compared: ComparedContextPairs,
-): boolean {
-  if (a === b) return true;
   if (Array.isArray(a) || Array.isArray(b)) {
     return (
       Array.isArray(a) &&
       Array.isArray(b) &&
       a.length === b.length &&
-      (markContextPairCompared(a, b, compared) ||
-        a.every((value, index) => contextValueEqual(value, b[index], compared)))
+      a.every((value, index) => jsonValueEqual(value, b[index], compared))
     );
   }
-  if (!a || !b || typeof a !== "object" || typeof b !== "object") {
-    return false;
-  }
-  return contextPartEqual(
-    a as Record<string, unknown>,
-    b as Record<string, unknown>,
-    compared,
-  );
-}
-
-function contextPartEqual(
-  a: Record<string, unknown> | undefined,
-  b: Record<string, unknown> | undefined,
-  compared: ComparedContextPairs,
-): boolean {
-  if (a === b) return true;
-  if (!a || !b) return !a && !b;
-  if (markContextPairCompared(a, b, compared)) return true;
-
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
-  if (aKeys.length !== bKeys.length) return false;
-
-  return aKeys.every(
-    (key) =>
-      Object.prototype.hasOwnProperty.call(b, key) &&
-      contextValueEqual(a[key], b[key], compared),
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(right, key) &&
+        jsonValueEqual(left[key], right[key], compared),
+    )
   );
 }
 
 function contextEqual(a: ReflagContext, b: ReflagContext) {
-  const compared: ComparedContextPairs = new WeakMap();
   return (
-    contextPartEqual(a.user, b.user, compared) &&
-    contextPartEqual(a.company, b.company, compared) &&
-    contextPartEqual(a.other, b.other, compared)
+    jsonValueEqual(a.user, b.user) &&
+    jsonValueEqual(a.company, b.company) &&
+    jsonValueEqual(a.other, b.other)
   );
+}
+
+function initializeIfIdle(client: ReflagClient, onFailure?: () => void) {
+  if (client.getState() !== "idle") return;
+  void client.initialize().catch((error) => {
+    client.logger.error("failed to initialize client", error);
+    onFailure?.();
+  });
 }
 
 /**
@@ -229,8 +215,9 @@ function useReflagClient(initOptions: InitOptions & { debug?: boolean }) {
     ...clientOptions
   } = initOptions;
   const isServer = typeof window === "undefined";
-  if (isServer || !reflagClients.has(publishableKey)) {
-    const client = new ReflagClient({
+  let client = isServer ? undefined : reflagClients.get(publishableKey);
+  if (!client) {
+    client = new ReflagClient({
       ...clientOptions,
       publishableKey,
       enableLiveFlagUpdates: enableLiveFlagUpdates ?? true,
@@ -246,9 +233,9 @@ function useReflagClient(initOptions: InitOptions & { debug?: boolean }) {
     if (!isServer) {
       reflagClients.set(publishableKey, client);
     }
-    return client;
   }
-  return reflagClients.get(publishableKey)!;
+  useEffect(() => initializeIfIdle(client), [client]);
+  return client;
 }
 
 type LoadingPromiseState = {
@@ -318,12 +305,7 @@ function getOptInFlagsLoadingPromise(client: ReflagClient) {
   });
 
   if (client.getState() === "idle") {
-    void Promise.resolve().then(() => {
-      if (client.getState() !== "idle") return;
-      return client.initialize().catch((error) => {
-        client.logger.error("failed to initialize client", error);
-      });
-    });
+    void Promise.resolve().then(() => initializeIfIdle(client));
   }
 
   return promise;
@@ -348,6 +330,62 @@ export type ReflagClientProviderProps = Omit<
   client: ReflagClient;
 };
 
+// Loading and flag snapshots must update at the same priority, even when
+// setContext is called inside a React transition.
+function createLoadingStore(client: ReflagClient) {
+  let hasInitialized = client.getState() === "initialized";
+  let loading: LoadingPromiseState | undefined;
+  let notify: (() => void) | undefined;
+
+  const finish = () => {
+    loading?.resolve();
+    loading = undefined;
+  };
+
+  const subscribe = (onChange: () => void) => {
+    notify = onChange;
+    const onState = (state: HookArgs["stateUpdated"]) => {
+      if (state === "initialized") {
+        failedInitializations.delete(client);
+        hasInitialized = true;
+      }
+      if (state === "initialized" || state === "stopped") finish();
+      onChange();
+    };
+    const unsubscribe = client.on("stateUpdated", onState);
+    onState(client.getState());
+    return () => {
+      unsubscribe();
+      notify = undefined;
+    };
+  };
+
+  const getLoadingPromise = () => {
+    loading ??= createLoadingPromise(client);
+
+    if (client.getState() === "idle") {
+      void Promise.resolve().then(() =>
+        initializeIfIdle(client, () => {
+          failedInitializations.add(client);
+          finish();
+          notify?.();
+        }),
+      );
+    }
+
+    return loading.promise;
+  };
+
+  return {
+    subscribe,
+    getLoadingPromise,
+    finish,
+    isLoading: (initialLoading: boolean) =>
+      (hasInitialized || initialLoading || !!client.getIsUpdatingContext?.()) &&
+      isClientLoading(client),
+  };
+}
+
 export function ReflagClientProvider({
   client,
   loadingComponent,
@@ -355,68 +393,13 @@ export function ReflagClientProvider({
   suspense = false,
   children,
 }: ReflagClientProviderProps) {
-  const hasInitialized = useRef(client.getState() === "initialized");
-  const [isLoading, setIsLoading] = useState(
-    hasInitialized.current || failedInitializations.has(client)
-      ? false
-      : initialLoading,
+  const store = useMemo(() => createLoadingStore(client), [client]);
+  const getSnapshot = useCallback(
+    () => store.isLoading(initialLoading),
+    [store, initialLoading],
   );
-  const loadingPromiseRef = useRef<LoadingPromiseState | null>(null);
-
-  const getLoadingPromise = () => {
-    if (!loadingPromiseRef.current) {
-      loadingPromiseRef.current = createLoadingPromise(client);
-    }
-
-    if (client.getState() === "idle") {
-      void Promise.resolve().then(() => {
-        if (client.getState() !== "idle") return;
-        return client.initialize().catch((e) => {
-          client.logger.error("failed to initialize client", e);
-          failedInitializations.add(client);
-          setLoading(false);
-        });
-      });
-    }
-
-    return loadingPromiseRef.current.promise;
-  };
-
-  const setLoading = (loading: boolean) => {
-    if (!loading) {
-      loadingPromiseRef.current?.resolve();
-      loadingPromiseRef.current = null;
-    }
-
-    setIsLoading(loading);
-  };
-
-  useEffect(() => {
-    return () => {
-      loadingPromiseRef.current?.resolve();
-      loadingPromiseRef.current = null;
-    };
-  }, []);
-
-  useOnEvent(
-    "stateUpdated",
-    (state) => {
-      if (state === "initialized") {
-        failedInitializations.delete(client);
-        hasInitialized.current = true;
-        setLoading(false);
-        return;
-      }
-
-      if (state === "initializing") {
-        setLoading(hasInitialized.current || initialLoading);
-        return;
-      }
-
-      setLoading(false);
-    },
-    client,
-  );
+  const isLoading = useExternalStore(store.subscribe, getSnapshot, getSnapshot);
+  useEffect(() => store.finish, [store]);
 
   return (
     <ProviderContext.Provider
@@ -424,7 +407,7 @@ export function ReflagClientProvider({
         isLoading,
         client,
         suspense,
-        getLoadingPromise,
+        getLoadingPromise: store.getLoadingPromise,
       }}
     >
       {isLoading && typeof loadingComponent !== "undefined"
@@ -495,14 +478,6 @@ export function ReflagProvider({
     logger,
   });
 
-  // Initialize the client if it is not already initialized
-  useEffect(() => {
-    if (client.getState() !== "idle") return;
-    void client.initialize().catch((e) => {
-      client.logger.error("failed to initialize client", e);
-    });
-  }, [client]);
-
   // Update the context if provider props semantically change. Keep this
   // independent from the client's current context so imperative updates via
   // useUpdateUser/useUpdateCompany are not reset by unrelated provider re-renders.
@@ -559,14 +534,6 @@ export function ReflagBootstrappedProvider({
     debug,
     logger,
   });
-
-  // Initialize the client if it is not already initialized
-  useEffect(() => {
-    if (client.getState() !== "idle") return;
-    void client.initialize().catch((e) => {
-      client.logger.error("failed to initialize client", e);
-    });
-  }, [client]);
 
   // Update the bootstrapped state if it changes on the client side
   useEffect(() => {
@@ -663,6 +630,73 @@ export function useFlagSuspense(
   return useFlagValue(key, defaultValue, true);
 }
 
+// React 17 (including React Native) has no useSyncExternalStore. Subscribe
+// after commit and check again to catch updates since render.
+function useLegacyExternalStore<Snapshot>(
+  subscribe: (notify: () => void) => () => void,
+  getSnapshot: () => Snapshot,
+) {
+  const snapshot = getSnapshot();
+  const [, update] = useState(0);
+  useIsomorphicLayoutEffect(() => {
+    const check = () => {
+      if (getSnapshot() !== snapshot) update((revision) => revision + 1);
+    };
+    const unsubscribe = subscribe(check);
+    check();
+    return unsubscribe;
+  }, [getSnapshot, snapshot, subscribe]);
+  return snapshot;
+}
+
+const useExternalStore = React.useSyncExternalStore ?? useLegacyExternalStore;
+
+function createFlagStore(client: ReflagClient, key: FlagKey) {
+  if (client.getFlagValueToken) {
+    return {
+      subscribe(notify: () => void) {
+        const offKey = client.on("flagUpdated", (event) => {
+          if (event.key === key) notify();
+        });
+        if (!isClientLoading(client)) return offKey;
+
+        // A replacement bootstrap is readable immediately, even while public
+        // initial events wait for overrides. Recheck only this key's token.
+        const offRaw = client.on("flagsUpdated", notify);
+        const offState = client.on("stateUpdated", (state) => {
+          if (state === "initialized" || state === "stopped")
+            stopWatchingLoad();
+        });
+        function stopWatchingLoad() {
+          offRaw();
+          offState();
+        }
+        return () => {
+          stopWatchingLoad();
+          offKey();
+        };
+      },
+      getSnapshot: () => client.getFlagValueToken(key),
+    };
+  }
+
+  // ReflagClientProvider can receive a v2 client from before flagUpdated.
+  // Its only check-free read returns a fresh copy of the full results.
+  let snapshot: RawFlags[string] | undefined;
+  return {
+    subscribe: (notify: () => void) => client.on("flagsUpdated", notify),
+    getSnapshot: () => {
+      const flags = client.getFlagResults();
+      const flag = Object.prototype.hasOwnProperty.call(flags, key)
+        ? flags[key]
+        : undefined;
+      if (!snapshot || !flag || !jsonValueEqual(snapshot.value, flag.value))
+        snapshot = flag;
+      return snapshot;
+    },
+  };
+}
+
 function useFlagValue(
   key: FlagKey,
   defaultValue: FlagDefaultValue,
@@ -670,7 +704,13 @@ function useFlagValue(
 ): FlagValue {
   const context = useSafeContext();
   const { client } = context;
-  const [, update] = useState(0);
+  const { subscribe, getSnapshot } = useMemo(
+    () => createFlagStore(client, key),
+    [client, key],
+  );
+  // React can recheck the snapshot between render and subscription without
+  // recording a check. Only a render reads the current value and selection.
+  useExternalStore(subscribe, getSnapshot, getSnapshot);
   const resolvedValue = useRef<
     | {
         client: ReflagClient;
@@ -679,10 +719,6 @@ function useFlagValue(
       }
     | undefined
   >(undefined);
-  useOnEvent("flagsUpdated", () => update((revision) => revision + 1), client);
-  useIsomorphicLayoutEffect(() => {
-    update((revision) => revision + 1);
-  }, [client, key]);
   if (
     suspend &&
     isClientLoading(client) &&
@@ -696,7 +732,7 @@ function useFlagValue(
   const value =
     previous?.client === client &&
     previous.key === key &&
-    deepEqual(previous.value, currentValue)
+    jsonValueEqual(previous.value, currentValue)
       ? previous.value
       : currentValue;
   // Only committed renders replace the cache; abandoned renders must not affect it.
@@ -704,6 +740,35 @@ function useFlagValue(
     resolvedValue.current = { client, key, value };
   }, [client, key, value]);
   return value;
+}
+
+function createOptInStore(client: ReflagClient) {
+  // An unbatched render can start from flagUpdated before flagsUpdated runs.
+  // Check the current revision rather than relying on notification order.
+  let revision: number | undefined;
+  let snapshot: { flags: OptInFlag[]; isLoading: boolean } | undefined;
+  return {
+    getSnapshot() {
+      const current = client.getOptInFlagsRevision?.();
+      if (snapshot && current !== undefined && current === revision)
+        return snapshot;
+      const next = {
+        flags: client.getOptInFlags() as OptInFlag[],
+        isLoading: client.getIsLoadingOptInFlags(),
+      };
+      revision = current;
+      if (!snapshot || !jsonValueEqual(snapshot, next)) snapshot = next;
+      return snapshot;
+    },
+    subscribe(notify: () => void) {
+      const offFlags = client.on("flagsUpdated", notify);
+      const offLoading = client.on("optInFlagsLoadingUpdated", notify);
+      return () => {
+        offFlags();
+        offLoading();
+      };
+    },
+  };
 }
 
 /**
@@ -724,25 +789,15 @@ export function useOptInFlags(
 ): UseOptInFlagsResult {
   const context = useSafeContext();
   const { client } = context;
-  const getOptInFlags = () => client.getOptInFlags() as OptInFlag[];
-  const [flags, setFlags] = useState(getOptInFlags);
-  const [isOptInFlagsLoading, setIsOptInFlagsLoading] = useState(() =>
-    client.getIsLoadingOptInFlags(),
+  const { subscribe, getSnapshot } = useMemo(
+    () => createOptInStore(client),
+    [client],
   );
-
-  useOnEvent(
-    "flagsUpdated",
-    () => {
-      setFlags(getOptInFlags());
-    },
-    client,
+  const { flags, isLoading: isOptInFlagsLoading } = useExternalStore(
+    subscribe,
+    getSnapshot,
+    getSnapshot,
   );
-  useOnEvent("optInFlagsLoadingUpdated", setIsOptInFlagsLoading, client);
-
-  useIsomorphicLayoutEffect(() => {
-    setFlags(getOptInFlags());
-    setIsOptInFlagsLoading(client.getIsLoadingOptInFlags());
-  }, [client]);
 
   const setOptIn = useCallback(
     (key: FlagKey, optInOptions: SetOptInOptions) =>
@@ -957,8 +1012,8 @@ export function useClient() {
  * ```ts
  * import { useOnEvent } from '@reflag/react-sdk';
  *
- * useOnEvent("flagsUpdated", () => {
- *   console.log("flags updated");
+ * useOnEvent("flagUpdated", ({ key, flag }) => {
+ *   console.log(key, flag?.value);
  * });
  * ```
  *
