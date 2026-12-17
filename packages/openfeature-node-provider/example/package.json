@@ -20,7 +20,8 @@
     "vitest": "~4.1.12"
   },
   "resolutions": {
-    "tar@npm:^7.5.7": "npm:8.1.5"
+    "tar@npm:^7.5.7": "npm:8.1.5",
+    "vite@npm:^6.0.0 || ^7.0.0 || ^8.0.0": "npm:8.3.8"
   },
   "packageManager": "yarn@4.10.3"
 }
