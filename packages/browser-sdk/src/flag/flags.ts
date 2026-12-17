@@ -339,8 +339,12 @@ export class FlagsClient {
   }
 
   async initialize(onInitializing?: () => void) {
+    const restarting = this.stopped;
+    this.stopped = false;
     if (this.initialized) {
-      this.logger.warn("flags client already initialized");
+      // Resume live updates without reloading or replaying the initial snapshot.
+      if (restarting) onInitializing?.();
+      else this.logger.warn("flags client already initialized");
       return;
     }
     this.initialized = true;

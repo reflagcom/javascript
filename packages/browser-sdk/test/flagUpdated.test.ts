@@ -131,6 +131,36 @@ describe("flagUpdated", () => {
     expect(ready).toHaveBeenCalledOnce();
   });
 
+  test("explicit initialization after stop resumes live updates without replaying flags", async () => {
+    const channel = vi.spyOn(sse, "openAblySSEChannel").mockReturnValue({
+      close: () => undefined,
+    } as ReturnType<typeof sse.openAblySSEChannel>);
+    const client = create(
+      { release: selectedFlag(false) },
+      { enableLiveFlagUpdates: true, enableTracking: false },
+    );
+    await client.initialize();
+    await client.stop();
+    const { updated } = watchUpdates(client);
+    await client.initialize();
+    expect(client.getState()).toBe("initialized");
+    expect(channel).toHaveBeenCalledTimes(2);
+    expect(updated).not.toHaveBeenCalled();
+    const release = selectedFlag(true);
+    vi.spyOn(FlagsClient.prototype, "fetchFlags").mockResolvedValueOnce({
+      success: true,
+      flags: { release },
+      flagStateVersion: 2,
+    });
+    channel.mock.calls[1][0].callback({
+      name: "flags-updated",
+      data: { flagStateVersion: 2 },
+    });
+    await vi.waitFor(() =>
+      expect(updated).toHaveBeenCalledWith({ key: "release", flag: release }),
+    );
+  });
+
   test("reconciles live updates received while an initial listener switches context", async () => {
     const channel = vi
       .spyOn(sse, "openAblySSEChannel")
