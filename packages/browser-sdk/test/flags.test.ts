@@ -357,6 +357,27 @@ describe("v2 snapshots", () => {
     },
   );
 
+  test("a throwing loading listener cannot strand a pending metadata refresh", async () => {
+    const { client, get, hooks } = setup({
+      bootstrappedState: {
+        protocolVersion: 2,
+        flags: { flagA: selectedFlag(true) },
+      },
+    });
+    await client.initialize();
+    get.mockResolvedValueOnce(optInResponse(1, true));
+    hooks.addHook("optInFlagsLoadingUpdated", () => {
+      throw new Error("listener failed");
+    });
+    const loading = vi.fn();
+    hooks.addHook("optInFlagsLoadingUpdated", loading);
+    client.requestOptInFlags();
+    expect(get).toHaveBeenCalledOnce();
+    await client.refreshOptInMetadataIfNeeded();
+    expect(loading.mock.calls).toEqual([[true], [false]]);
+    expect(client.getOptInMetadata().flagA.userOptedIn).toBe(true);
+  });
+
   test("a newer bootstrap missing metadata invalidates membership and fetches it again", async () => {
     const { client, get } = setup({
       bootstrappedState: {

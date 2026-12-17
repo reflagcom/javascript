@@ -224,6 +224,40 @@ describe("flagUpdated", () => {
     });
   });
 
+  test("a replacement bootstrap cannot publish a value masked by a pending override", async () => {
+    const cache = deferred<string | null>();
+    const client = create(
+      {},
+      {
+        storage: {
+          getItem: async () => cache.promise,
+          setItem: async () => undefined,
+        },
+      },
+    );
+    const { updated, raw } = watchUpdates(client);
+    const initializing = client.initialize();
+    client.applyBootstrappedState({
+      protocolVersion: 2,
+      context: { user: { id: "alice" } },
+      flagStateVersion: 2,
+      flags: { release: selectedFlag(true), other: selectedFlag(true) },
+    });
+    expect(raw).toHaveBeenCalledOnce();
+    expect(updated).not.toHaveBeenCalled();
+    client.setFlagOverride("local", true);
+    expect(updated).toHaveBeenCalledOnce();
+    cache.resolve(JSON.stringify({ release: false }));
+    await initializing;
+    expect(
+      updated.mock.calls.map(([{ key, flag }]) => [key, flag?.value]),
+    ).toEqual([
+      ["local", true],
+      ["release", false],
+      ["other", true],
+    ]);
+  });
+
   test("does not replay overrides applied while bootstrap storage is pending", async () => {
     const cache = deferred<string | null>();
     const setItem = vi.fn<StorageAdapter["setItem"]>(async () => undefined);

@@ -265,7 +265,7 @@ export class FlagsClient {
   private readonly flagValueTokens = new Map<string, object>();
   private readonly hooks: HooksManager;
   private readonly pendingFlagUpdates: FlagUpdateBatch[] = [];
-  private publishedDuringInitialization?: Set<object>;
+  private pendingInitialKeys?: Set<string>;
   private contextFetchVersion = 0;
   private optInMetadata: Record<string, RawFlagOptIn> = Object.create(null);
   private lastUpdatedOptInMetadata: Record<string, RawFlagOptIn> =
@@ -347,10 +347,9 @@ export class FlagsClient {
 
     let initializationSucceeded = false;
     try {
-      // State listeners can set overrides synchronously, before storage starts.
-      // Remember the published value identities, not just their keys.
-      const published = new Set<object>();
-      this.publishedDuringInitialization = published;
+      // State listeners can publish local edits before storage starts.
+      const initialKeys = new Set(Object.keys(this.flags));
+      this.pendingInitialKeys = initialKeys;
       onInitializing?.();
       await this.loadOverrides();
 
@@ -364,10 +363,10 @@ export class FlagsClient {
       }
       // Bootstrap, preloaded contexts and existing overrides can all make a
       // value readable before initialization. Include those in the same batch.
-      this.updateFlags(true, published);
+      this.updateFlags(true, initialKeys);
       initializationSucceeded = true;
     } finally {
-      this.publishedDuringInitialization = undefined;
+      this.pendingInitialKeys = undefined;
       this.initializationComplete = true;
 
       if (this.optInFlagsRequested) {
@@ -643,13 +642,13 @@ export class FlagsClient {
     }
   }
 
-  updateFlags(triggerEvent = true, initiallyPublished?: ReadonlySet<object>) {
+  updateFlags(triggerEvent = true, initialKeys?: ReadonlySet<string>) {
     const updatedFlags = this.mergeFlags();
     // Overrides hide fetched metadata, but opt-in subscribers still need updates.
     const rawChanged =
       !equalFlagData(this.flags, updatedFlags) ||
       !equalFlagData(this.lastUpdatedOptInMetadata, this.optInMetadata);
-    if (!rawChanged && !initiallyPublished) return;
+    if (!rawChanged && !initialKeys) return;
     const previous = this.flags;
     this.flags = updatedFlags;
     this.lastUpdatedOptInMetadata = this.optInMetadata;
@@ -661,6 +660,7 @@ export class FlagsClient {
     for (const key of new Set([
       ...Object.keys(previous),
       ...Object.keys(updatedFlags),
+      ...(initialKeys ?? []),
     ])) {
       const flag = updatedFlags[key];
       const previousToken = this.flagValueTokens.get(key);
@@ -669,14 +669,26 @@ export class FlagsClient {
         previousToken &&
         equalFlagData(previous[key].value, flag.value)
       ) {
-        if (!initiallyPublished || initiallyPublished.has(previousToken))
-          continue;
+        if (!initialKeys?.has(key)) continue;
       } else if (flag) {
-        const token = {};
-        this.flagValueTokens.set(key, token);
-        if (triggerEvent) this.publishedDuringInitialization?.add(token);
+        this.flagValueTokens.set(key, {});
       } else {
         this.flagValueTokens.delete(key);
+      }
+      // A replacement snapshot can arrive before saved overrides. Keep raw
+      // updates immediate, but only publish keys already edited locally.
+      if (this.pendingInitialKeys && !initialKeys) {
+        if (
+          triggerEvent &&
+          !this.overrideReadFailed &&
+          this.pendingOverrideKeys &&
+          !this.pendingOverrideKeys.has(key)
+        ) {
+          this.pendingInitialKeys.add(key);
+          continue;
+        }
+        if (!triggerEvent && flag) this.pendingInitialKeys.add(key);
+        else this.pendingInitialKeys.delete(key);
       }
       if (triggerEvent) changes.push({ key, flag });
     }
@@ -1082,7 +1094,9 @@ export class FlagsClient {
 
     this.optInFlagsLoading = isLoading;
     this.optInFlagsRevision++;
-    this.hooks.trigger("optInFlagsLoadingUpdated", isLoading);
+    this.hooks.trigger("optInFlagsLoadingUpdated", isLoading, (error) =>
+      this.logger.error("error in optInFlagsLoadingUpdated listener", error),
+    );
   }
 
   private mergeFlags(): RawFlags {

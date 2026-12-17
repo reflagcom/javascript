@@ -428,7 +428,7 @@ function shouldShowToolbar(opts: InitOptions) {
  */
 export class ReflagClient {
   private state: State = "idle";
-  private contextUpdate?: ReflagContext;
+  private contextUpdate?: symbol;
   private initialLoadComplete = false;
   private resumeInitialization?: () => void;
   private readonly publishableKey: string;
@@ -889,17 +889,19 @@ export class ReflagClient {
       void this.bulkQueue?.flush();
     }
 
+    // A reactive client can proxy context objects, but not a primitive token.
+    const update = Symbol();
     try {
       if (this.state === "initialized" || this.state === "initializing") {
         const startsLoading = !this.contextUpdate;
-        this.contextUpdate = newContext;
+        this.contextUpdate = update;
         if (startsLoading) this.setState("initializing");
         // A state listener may already have supplied a newer context or bootstrap.
-        if (this.contextUpdate !== newContext) return;
+        if (this.contextUpdate !== update) return;
       }
       await this.flagsClient.setContext(newContext);
     } finally {
-      this.finishContextUpdate(newContext);
+      this.finishContextUpdate(update);
     }
   }
 
@@ -1454,7 +1456,7 @@ export class ReflagClient {
     });
   }
 
-  private finishContextUpdate(update: ReflagContext | undefined) {
+  private finishContextUpdate(update: symbol | undefined) {
     if (!update || update !== this.contextUpdate) return;
     this.contextUpdate = undefined;
     this.resumeInitialization?.();
