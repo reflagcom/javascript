@@ -52,6 +52,19 @@ jobs:
       - id: build
         name: Build the project
         run: yarn build
+      - name: Check committed management SDK client
+        # `yarn build` regenerates the client from the committed openapi.json,
+        # so the build passes even if the committed files are missing or stale.
+        # Fail if regeneration changed, added or removed anything.
+        run: |
+          generated=packages/management-sdk/src/generated
+          changes=$(git status --porcelain --untracked-files=all -- "$generated")
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            git --no-pager diff --stat -- "$generated"
+            echo "::error title=Generated management SDK client is out of date::The committed files in $generated don't match the generator output for packages/management-sdk/openapi.json. Run 'yarn workspace @reflag/management-sdk generate' (requires Java) and commit the result."
+            exit 1
+          fi
       - name: Check generated CLI declarations
         run: node packages/cli/test/generated-types.mjs
       - name: Build docs
