@@ -105,6 +105,7 @@ export class {{classname}} extends runtime.BaseAPI {
      */
     async {{nickname}}Raw({{#allParams.0}}requestParameters: {{#prefixParameterInterfaces}}{{classname}}{{/prefixParameterInterfaces}}{{operationIdCamelCase}}Request, {{/allParams.0}}initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<{{{returnType}}}{{^returnType}}void{{/returnType}}>> {
         {{#allParams}}
+        {{^isBodyParam}}
         {{#required}}
         if (requestParameters['{{paramName}}'] == null) {
             throw new runtime.RequiredError(
@@ -114,6 +115,7 @@ export class {{classname}} extends runtime.BaseAPI {
         }
 
         {{/required}}
+        {{/isBodyParam}}
         {{/allParams}}
         const queryParameters: any = {};
 

@@ -2,6 +2,38 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Api, ReflagApiError } from "../src/api";
 
+it("sends top-level targeting fields as the PATCH body", async () => {
+  const response = {
+    flagKey: "new-checkout",
+    targetingMode: "everyone",
+    version: 1,
+    flagStateVersion: 42,
+    updated: true,
+  };
+  const fetchApi = vi.fn<typeof fetch>(async () => Response.json(response));
+  const api = new Api({ basePath: "https://example.test", fetchApi });
+
+  const result = await api.updateFlagTargetingMode({
+    appId: "app-123",
+    flagKey: "new-checkout",
+    envId: "env-456",
+    targetingMode: "everyone",
+    expectedVersion: 0,
+    changeDescription: "Enable for everyone",
+  });
+
+  expect(fetchApi).toHaveBeenCalledWith(
+    "https://example.test/apps/app-123/flags/new-checkout/targeting/env-456",
+    expect.objectContaining({ method: "PATCH" }),
+  );
+  expect(JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body))).toEqual({
+    targetingMode: "everyone",
+    expectedVersion: 0,
+    changeDescription: "Enable for everyone",
+  });
+  expect(result).toEqual(response);
+});
+
 describe("Api error normalization", () => {
   it("maps JSON API errors to ReflagApiError", async () => {
     const fetchApi = vi.fn(

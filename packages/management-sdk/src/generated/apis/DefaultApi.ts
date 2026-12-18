@@ -1216,13 +1216,6 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
             );
         }
 
-        if (requestParameters['updateFlagTargetingModeRequest'] == null) {
-            throw new runtime.RequiredError(
-                'updateFlagTargetingModeRequest',
-                'Required parameter "updateFlagTargetingModeRequest" was null or undefined when calling updateFlagTargetingMode().'
-            );
-        }
-
         const queryParameters: any = {};
 
         const headerParameters: runtime.HTTPHeaders = {};
