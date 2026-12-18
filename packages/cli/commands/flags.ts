@@ -15,6 +15,7 @@ import {
   listFlagValues,
   updateFlag,
 } from "../services/flags.js";
+import { resolveOwnerUserId } from "../services/owner.js";
 import { configStore } from "../stores/config.js";
 import {
   handleError,
@@ -39,6 +40,11 @@ import {
   typesOutOption,
 } from "../utils/options.js";
 import { info, printResult, step } from "../utils/output.js";
+import {
+  describeRules,
+  listValues,
+  summarizeTargeting,
+} from "../utils/targeting.js";
 import { baseUrlSuffix, flagUrl } from "../utils/urls.js";
 
 /** Load the configured app, exiting with a helpful error if none is set. */
@@ -68,13 +74,14 @@ type CreateFlagOptions = {
   key?: string;
   description?: string;
   stage?: string;
+  owner?: string;
   permanent?: boolean;
   secret?: boolean;
 };
 
 export const createFlagAction = async (
   name: string | undefined,
-  { key, description, stage, permanent, secret }: CreateFlagOptions,
+  { key, description, stage, owner, permanent, secret }: CreateFlagOptions,
 ) => {
   const tag = "Flags Create";
   const { baseUrl } = configStore.getConfig();
@@ -104,6 +111,8 @@ export const createFlagAction = async (
     }
 
     const stageId = stage ? resolveStageId(app, stage) : undefined;
+    const ownerUserId =
+      owner === undefined ? undefined : await resolveOwnerUserId(owner);
     const flagName = name;
     const flagKey = key;
     const flag = await step(
@@ -115,6 +124,7 @@ export const createFlagAction = async (
           key: flagKey,
           description,
           stageId,
+          ownerUserId,
           permanent,
           secret,
         }),
@@ -167,42 +177,108 @@ export const getFlagAction = async (
   const result = await step(tag, "Loading flag...", async () => {
     const environment = resolveEnvironment(app, env);
     const flag = await getFlag(app.id, flagKey);
-    const targeting =
-      flag.flagType === "boolean"
-        ? await getFlagTargeting(app.id, flag.key, environment.id)
-        : undefined;
-    return { flag, environment, targeting };
+    if (flag.flagType !== "boolean") {
+      return { flag, environment, targeting: undefined, environments: [] };
+    }
+    // Targeting for every environment, so the summary shows them side by side.
+    const environments = await Promise.all(
+      app.environments.map(async (e) => ({
+        id: e.id,
+        name: e.name,
+        isProduction: e.isProduction,
+        targeting: await getFlagTargeting(app.id, flag.key, e.id),
+      })),
+    );
+    const targeting = environments.find(
+      ({ id }) => id === environment.id,
+    )?.targeting;
+    return { flag, environment, targeting, environments };
   });
 
-  printResult(result, ({ flag, environment, targeting }) => {
+  printResult(result, ({ flag, environment, targeting, environments }) => {
     const { baseUrl } = configStore.getConfig();
+    const row = (label: string, value: unknown) => {
+      if (value === undefined || value === null || value === "") return;
+      console.log(`  ${chalk.gray(label.padEnd(20))} ${String(value)}`);
+    };
+    const date = (value?: string | Date) =>
+      value ? new Date(value).toISOString().replace(/\.\d+Z$/, "Z") : undefined;
+
     console.log(`${chalk.bold(flag.name)} ${chalk.gray(`(${flag.key})`)}`);
     if (flag.description) console.log(flag.description);
-    const rows: [string, unknown][] = [
-      ["ID", flag.id],
-      ["Type", flag.flagType],
-      ["Stage", flag.stage?.name],
-      ["Owner", flag.owner?.name ?? flag.owner?.email],
-      ["Permanent", flag.permanent],
-      ["Stale", flag.stale],
-      ["Opt-in", flag.optInEnabled],
-      ["Created", flag.createdAt],
-    ];
-    if (targeting) {
-      const targets = targeting.specificTargets["true"];
-      rows.push(
-        [`Targeting (${environment.name})`, targeting.targetingMode],
-        ["Targeting version", targeting.version],
-        ["Rules", targeting.effectiveRules.length],
-        ["Targeted companies", targets?.companyIds.length ?? 0],
-        ["Targeted users", targets?.userIds.length ?? 0],
+    console.log();
+    row("ID", flag.id);
+    row("Type", flag.flagType);
+    row("Stage", flag.stage?.name);
+    row(
+      "Owner",
+      flag.owner &&
+        (flag.owner.name && flag.owner.email
+          ? `${flag.owner.name} <${flag.owner.email}>`
+          : (flag.owner.name ?? flag.owner.email)),
+    );
+    row("Lifecycle", flag.permanent ? "permanent" : "temporary");
+    row("Archived", flag.archived ? "yes" : undefined);
+    row("Opt-in", flag.optInEnabled ? "enabled" : "disabled");
+    row("Stale", flag.stale ? "yes" : "no");
+    row("Created", date(flag.createdAt));
+    row("Rolled out to all", date(flag.rolledOutToEveryoneAt));
+    row(
+      "Last checked",
+      date(flag.lastCheckAt) ??
+        (flag.noRecentChecks ? "no recent checks" : undefined),
+    );
+    row("Last tracked", date(flag.lastTrackAt));
+    if (flag.codeRefsCleanedUp) {
+      row(
+        "Code references",
+        flag.codeRefsMarkedCleanAt
+          ? `marked removed${flag.codeRefsMarkedCleanUserName ? ` by ${flag.codeRefsMarkedCleanUserName}` : ""} at ${date(flag.codeRefsMarkedCleanAt)}`
+          : "removed (code scan)",
       );
     }
-    for (const [label, value] of rows) {
-      if (value !== undefined) {
-        console.log(`  ${chalk.gray(label.padEnd(26))} ${String(value)}`);
+
+    if (environments.length) {
+      console.log();
+      console.log(chalk.bold("Environments"));
+      for (const e of environments) {
+        const marker = e.id === environment.id ? chalk.cyan("›") : " ";
+        console.log(
+          `${marker} ${chalk.gray(e.name.padEnd(20))} ${summarizeTargeting(e.targeting)}`,
+        );
       }
     }
+
+    if (targeting) {
+      console.log();
+      console.log(chalk.bold(`Targeting in ${environment.name}`));
+      row("Mode", targeting.targetingMode);
+      row("Version", targeting.version);
+      row("Updated", date(targeting.updatedAt));
+      // Saved targets only apply in "some" mode; they're compiled into the rules.
+      const targets = targeting.specificTargets["true"];
+      const inactive = targeting.targetingMode === "some" ? "" : " (inactive)";
+      if (targets?.companyIds.length) {
+        row(`Companies${inactive}`, listValues(targets.companyIds));
+      }
+      if (targets?.userIds.length) {
+        row(`Users${inactive}`, listValues(targets.userIds));
+      }
+      const rules = describeRules(targeting);
+      if (targeting.targetingMode === "some" && rules.length) {
+        console.log(`  ${chalk.gray("Enabled when any of:")}`);
+        for (const rule of rules) console.log(`    - ${rule}`);
+      }
+    } else if (flag.flagType !== "boolean") {
+      console.log();
+      console.log(
+        chalk.gray(
+          "Targeting details are only available for Boolean flags. Open the flag in Reflag to see its values.",
+        ),
+      );
+    }
+
+    console.log();
     console.log(
       indentLines(chalk.magenta(flagUrl(baseUrl, environment, flag))),
     );
@@ -212,6 +288,7 @@ export const getFlagAction = async (
 type UpdateFlagOptions = {
   name?: string;
   description?: string;
+  owner?: string;
   permanent?: boolean;
   temporary?: boolean;
   secret?: boolean;
@@ -238,6 +315,10 @@ export const updateFlagAction = async (
         options.description === undefined
           ? undefined
           : options.description || null,
+      ownerUserId:
+        options.owner === undefined
+          ? undefined
+          : await resolveOwnerUserId(options.owner),
       permanent: options.temporary ? false : options.permanent,
       secret: options.secret,
       optInEnabled: options.optIn,
@@ -367,6 +448,7 @@ export function registerFlagCommands(cli: Command) {
       .addOption(flagKeyOption)
       .option("-d, --description <text>", "Flag description.")
       .option("--stage <stage>", "Stage name or ID.")
+      .option("--owner <owner>", "`me`, or the owner's Reflag user ID.")
       .option("--permanent", "Create a permanent flag instead of temporary.")
       .option("--secret", "Only make the flag available to server SDKs.")
       .addArgument(flagNameArgument)
@@ -397,6 +479,10 @@ export function registerFlagCommands(cli: Command) {
       .argument("<flagKey>", "Flag key.")
       .option("--name <name>", "New flag name.")
       .option("-d, --description <text>", 'New description ("" to clear).')
+      .option(
+        "--owner <owner>",
+        '`me`, or the owner\'s Reflag user ID ("" to clear).',
+      )
       .option("--stage <stage>", "Stage name or ID.")
       .option("--permanent", "Mark the flag permanent.")
       .option("--temporary", "Mark the flag temporary.")
