@@ -12,6 +12,7 @@ import { registerNewCommand } from "./commands/new.js";
 import { registerRulesCommand } from "./commands/rules.js";
 import { authStore } from "./stores/auth.js";
 import { configStore } from "./stores/config.js";
+import { handleError } from "./utils/errors.js";
 import {
   apiKeyOption,
   apiUrlOption,
@@ -19,6 +20,7 @@ import {
   debugOption,
   jsonOption,
   orgIdOption,
+  rejectExcessArguments,
 } from "./utils/options.js";
 import { info, setJsonOutput } from "./utils/output.js";
 import { stripTrailingSlash } from "./utils/urls.js";
@@ -32,6 +34,9 @@ type Options = {
   orgId?: string;
   json?: boolean;
 };
+
+/** Commands that prompt or print setup status on stdout, so have no JSON result. */
+const NO_JSON_COMMANDS = new Set(["init", "mcp", "rules"]);
 
 async function main() {
   // Start a version check in the background
@@ -61,7 +66,7 @@ async function main() {
   program.addOption(jsonOption);
 
   // Pre-action hook
-  program.hook("preAction", async () => {
+  program.hook("preAction", async (_program, actionCommand) => {
     const {
       debug,
       baseUrl,
@@ -70,6 +75,12 @@ async function main() {
       orgId,
       json,
     } = program.opts<Options>();
+    if (json && NO_JSON_COMMANDS.has(actionCommand.name())) {
+      handleError(
+        new Error(`\`${actionCommand.name()}\` doesn't support --json.`),
+        "Options",
+      );
+    }
     setJsonOutput(!!json);
     const cleanedBaseUrl = stripTrailingSlash(baseUrl?.trim());
     const cleanedApiUrl = stripTrailingSlash(apiUrl?.trim());
@@ -121,6 +132,7 @@ async function main() {
   registerEntityCommandGroups(program);
   registerMcpCommand(program);
   registerRulesCommand(program);
+  rejectExcessArguments(program);
 
   await program.parseAsync(process.argv);
 }

@@ -1,4 +1,4 @@
-import { Argument, Option } from "commander";
+import { Argument, Command, InvalidArgumentError, Option } from "commander";
 
 import { SupportedEditors } from "../services/mcp.js";
 import { CONFIG_FILE_NAME, TYPE_FORMATS } from "./constants.js";
@@ -93,4 +93,28 @@ export const envOption = new Option(
 export const changeMessageOption = new Option(
   "-m, --message <message>",
   "Reason for the change, recorded in the flag's history.",
-);
+).argParser(parseChangeMessage);
+
+/**
+ * Commander takes the next token as the message even when it is another
+ * option, so `--message $REASON --env staging` with an unset REASON would
+ * swallow `--env` and change production instead. Refuse option-like messages.
+ */
+export function parseChangeMessage(value: string) {
+  if (/^--?[a-zA-Z]/.test(value)) {
+    throw new InvalidArgumentError(
+      `'${value}' looks like an option, not a message. Is the message missing?`,
+    );
+  }
+  return value;
+}
+
+/**
+ * Commander ignores extra positional arguments by default, so a stray
+ * environment name on `users delete alice staging` would be dropped and the
+ * production user deleted. Make every command reject them.
+ */
+export function rejectExcessArguments(command: Command) {
+  command.allowExcessArguments(false);
+  command.commands.forEach(rejectExcessArguments);
+}

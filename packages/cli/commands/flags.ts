@@ -39,7 +39,7 @@ import {
   typesFormatOption,
   typesOutOption,
 } from "../utils/options.js";
-import { info, printResult, step } from "../utils/output.js";
+import { info, isJsonOutput, printResult, step } from "../utils/output.js";
 import {
   describeRules,
   listValues,
@@ -92,6 +92,9 @@ export const createFlagAction = async (
       `Creating flag for app ${chalk.cyan(app.name)} in ${chalk.cyan(app.org.name)}${baseUrlSuffix(baseUrl)}.`,
     );
 
+    if (!name && isJsonOutput()) {
+      throw new Error("Pass the flag's name when using --json.");
+    }
     if (!name) {
       name = await input({
         message: "New flag name:",
@@ -100,7 +103,9 @@ export const createFlagAction = async (
     }
 
     const keyValidator = KeyFormatPatterns[app.flagKeyFormat];
-    if (!key) {
+    if (!key && isJsonOutput()) {
+      key = genFlagKey(name, app.flagKeyFormat);
+    } else if (!key) {
       key = await input({
         message: "New flag key:",
         default: genFlagKey(name, app.flagKeyFormat),

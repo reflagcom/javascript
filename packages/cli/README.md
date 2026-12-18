@@ -123,7 +123,7 @@ If you prefer more control over each step, use the individual commands (`init`, 
 
 ### `reflag login` / `reflag logout`
 
-`login` signs you in through your browser. The CLI stores a refresh token in `~/.reflag-auth` (readable only by you) and renews your session automatically, so you don't need to log in again when an access token expires. Use `--force` to sign in again anyway.
+`login` signs you in through your browser. The CLI stores a refresh token in `~/.reflag-credentials.json` (readable only by you; an existing login in `~/.reflag-auth` from CLI 2.0 is picked up and that file is left for older versions) and renews your session automatically, so you don't need to log in again when an access token expires. Use `--force` to sign in again anyway.
 
 `logout` revokes the refresh token and removes the stored credentials.
 

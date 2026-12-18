@@ -48,6 +48,12 @@ export const mcpAction = async (options: {
     throw new Error(`Unsupported platform for editor: ${selectedEditor}`);
   }
 
+  if (options.scope === "local" && !fullLocalPath) {
+    throw new Error(
+      `${ConfigPaths[selectedEditor].name} has no project-local configuration. Use --scope global.`,
+    );
+  }
+
   let configPathType: "global" | "local" = "global";
   if (fullLocalPath) {
     if (options.scope) {

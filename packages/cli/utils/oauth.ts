@@ -208,16 +208,17 @@ export async function refreshCredentials(
 }
 
 /** Best-effort revocation of a refresh token on logout. */
-export async function revokeCredentials(credentials: StoredCredentials) {
-  if (
-    !credentials.revocationEndpoint ||
-    !credentials.refreshToken ||
-    !credentials.clientId
-  ) {
-    return;
-  }
+/**
+ * Revoke the stored refresh token. Returns false when a refresh token exists
+ * but its revocation couldn't be confirmed.
+ */
+export async function revokeCredentials(
+  credentials: StoredCredentials,
+): Promise<boolean> {
+  if (!credentials.refreshToken) return true;
+  if (!credentials.revocationEndpoint || !credentials.clientId) return false;
 
-  await fetch(credentials.revocationEndpoint, {
+  const response = await fetch(credentials.revocationEndpoint, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -226,9 +227,8 @@ export async function revokeCredentials(credentials: StoredCredentials) {
       client_id: credentials.clientId,
     }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  }).catch(() => {
-    // Best effort: the local credentials are deleted either way.
-  });
+  }).catch(() => undefined);
+  return !!response?.ok;
 }
 
 function createChallenge() {

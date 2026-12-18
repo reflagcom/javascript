@@ -5,12 +5,18 @@ import {
   serializeAuthFile,
   type StoredCredentials,
 } from "../stores/auth.js";
-import { __test, OAuthError, refreshCredentials } from "../utils/oauth.js";
+import {
+  __test,
+  OAuthError,
+  refreshCredentials,
+  revokeCredentials,
+} from "../utils/oauth.js";
 
 const store = new Map<string, StoredCredentials>();
 /** What another process left in the auth file, if different from `store`. */
 let onDisk: StoredCredentials | undefined;
 let apiKey: string | undefined;
+let configApiUrl = "https://app.example.com/api";
 
 vi.mock("../stores/auth.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../stores/auth.js")>()),
@@ -39,7 +45,7 @@ vi.mock("../stores/config.js", () => ({
     getConfig: (key?: string) => {
       const config = {
         baseUrl: "https://app.example.com",
-        apiUrl: "https://app.example.com/api",
+        apiUrl: configApiUrl,
       };
       return key ? config[key as keyof typeof config] : config;
     },
@@ -78,6 +84,7 @@ beforeEach(async () => {
   store.clear();
   onDisk = undefined;
   apiKey = undefined;
+  configApiUrl = "https://app.example.com/api";
   vi.clearAllMocks();
   vi.stubGlobal("fetch", fetchMock);
   isTTY = process.stdin.isTTY;
@@ -196,6 +203,15 @@ describe("getAccessToken", () => {
 
     await expect(getAccessToken()).rejects.toThrow("reflag login --force");
     expect(refreshCredentials).not.toHaveBeenCalled();
+  });
+
+  it("sends a 2.0 login only to its base URL's API", async () => {
+    store.set(baseUrl, { accessToken: "legacy" });
+    const { getAccessToken } = await import("../utils/auth.js");
+    await expect(getAccessToken()).resolves.toBe("legacy");
+
+    configApiUrl = "https://proxy.example.net/api";
+    await expect(getAccessToken()).rejects.toThrow("reflag login --force");
   });
 
   it("keeps the session when the refresh fails for a transient reason", async () => {
@@ -319,5 +335,30 @@ describe("OAuth token handling", () => {
     await expect(realRefresh(fresh)).rejects.toMatchObject({
       code: "invalid_grant",
     });
+  });
+});
+
+describe("revokeCredentials", () => {
+  const revocable: StoredCredentials = {
+    ...fresh,
+    revocationEndpoint: "https://auth.example.com/oauth/revoke",
+  };
+
+  it("confirms a revoked refresh token", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    await expect(revokeCredentials(revocable)).resolves.toBe(true);
+  });
+
+  it("reports when revocation fails or isn't possible", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 500 }));
+    await expect(revokeCredentials(revocable)).resolves.toBe(false);
+    fetchMock.mockRejectedValue(new Error("offline"));
+    await expect(revokeCredentials(revocable)).resolves.toBe(false);
+    await expect(revokeCredentials(fresh)).resolves.toBe(false);
+  });
+
+  it("has nothing to revoke without a refresh token", async () => {
+    await expect(revokeCredentials({ accessToken: "a" })).resolves.toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

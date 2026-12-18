@@ -63,9 +63,16 @@ export const logoutAction = async () => {
   }
 
   try {
-    await revokeCredentials(stored);
+    const revoked = await revokeCredentials(stored);
     await authStore.setCredentials(baseUrl, null);
     info("Logged out successfully!");
+    if (!revoked) {
+      info(
+        chalk.yellow(
+          "Couldn't confirm that the server revoked your session. It stays valid until it expires or you end it in Reflag.",
+        ),
+      );
+    }
   } catch (error) {
     handleError(error, "Logout");
   }

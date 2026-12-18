@@ -68,10 +68,17 @@ const origin = (url: string) => {
  * Personal tokens only go to the API the user signed in for. A project that
  * points `apiUrl` elsewhere needs its own sign-in.
  */
-function assertSameApi(stored: StoredCredentials, apiUrl: string) {
-  if (stored.apiUrl && origin(stored.apiUrl) !== origin(apiUrl)) {
+function assertSameApi(
+  stored: StoredCredentials,
+  baseUrl: string,
+  apiUrl: string,
+) {
+  // Logins from CLI 2.0.x didn't record their API: trust only the default
+  // API of the base URL they were saved for.
+  const signedInFor = origin(stored.apiUrl ?? baseUrl);
+  if (signedInFor !== origin(apiUrl)) {
     throw new Error(
-      `Your login is for ${origin(stored.apiUrl)}, but this project uses the API at ${origin(apiUrl)}. Run \`reflag login --force\` to sign in for it.`,
+      `Your login is for ${signedInFor}, but this project uses the API at ${origin(apiUrl)}. Run \`reflag login --force\` to sign in for it.`,
     );
   }
 }
@@ -79,7 +86,7 @@ function assertSameApi(stored: StoredCredentials, apiUrl: string) {
 async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
   const { baseUrl, apiUrl } = configStore.getConfig();
   let stored = authStore.getCredentials(baseUrl);
-  if (stored) assertSameApi(stored, apiUrl);
+  if (stored) assertSameApi(stored, baseUrl, apiUrl);
 
   if (stored && !forceRefresh && !isExpiring(stored)) {
     return stored.accessToken;
@@ -97,7 +104,7 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
       // Another CLI process may have rotated the refresh token meanwhile.
       const current = await authStore.reload(baseUrl);
       if (current && current.refreshToken !== stored.refreshToken) {
-        assertSameApi(current, apiUrl);
+        assertSameApi(current, baseUrl, apiUrl);
         if (!isExpiring(current)) return current.accessToken;
         stored = current;
       }

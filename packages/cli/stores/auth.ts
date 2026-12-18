@@ -8,7 +8,7 @@ import {
 } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import { AUTH_FILE } from "../utils/constants.js";
+import { AUTH_FILE, LEGACY_AUTH_FILE } from "../utils/constants.js";
 
 /**
  * Credentials obtained through the OAuth flow for one Reflag base URL.
@@ -83,8 +83,20 @@ class AuthStore {
   async initialize() {
     try {
       this.credentials = parseAuthFile(await readFile(AUTH_FILE, "utf-8"));
-    } catch {
-      // No (readable) auth file: treat as signed out.
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        // Not signed in with this version yet: import a 2.0.x login. It is
+        // saved to the new file on the next change and the old file is left
+        // as is for older CLI versions.
+        try {
+          this.credentials = parseAuthFile(
+            await readFile(LEGACY_AUTH_FILE, "utf-8"),
+          );
+        } catch {
+          // No legacy file either: signed out.
+        }
+      }
+      // Otherwise the file is unreadable: treat as signed out.
       return;
     }
     // Older versions created the file with default permissions.
