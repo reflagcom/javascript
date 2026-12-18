@@ -66,6 +66,16 @@ export interface UpdateFlagRequest {
      * @type {string}
      */
     stageId?: string;
+    /**
+     * Flag ID
+     * @type {string}
+     */
+    flagId?: string;
+    /**
+     * Unique flag key
+     * @type {string}
+     */
+    flagKey?: string;
 }
 
 /**
@@ -93,6 +103,8 @@ export function UpdateFlagRequestFromJSONTyped(json: any, ignoreDiscriminator: b
         'isArchived': json['isArchived'] == null ? undefined : json['isArchived'],
         'targeting': json['targeting'] == null ? undefined : UpdateFlagRequestTargetingFromJSON(json['targeting']),
         'stageId': json['stageId'] == null ? undefined : json['stageId'],
+        'flagId': json['flagId'] == null ? undefined : json['flagId'],
+        'flagKey': json['flagKey'] == null ? undefined : json['flagKey'],
     };
 }
 
@@ -115,6 +127,8 @@ export function UpdateFlagRequestToJSONTyped(value?: UpdateFlagRequest | null, i
         'isArchived': value['isArchived'],
         'targeting': UpdateFlagRequestTargetingToJSON(value['targeting']),
         'stageId': value['stageId'],
+        'flagId': value['flagId'],
+        'flagKey': value['flagKey'],
     };
 }
 

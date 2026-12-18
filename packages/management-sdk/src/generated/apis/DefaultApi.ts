@@ -142,9 +142,11 @@ export interface UpdateCompanyFlagsRequest extends UpdateEntityFlagsBody {
     companyId: string;
 }
 
-export interface UpdateFlagOperationRequest extends UpdateFlagRequest {
+export type UpdateFlagOperationRequest = UpdateFlagRequest & (
+    | { flagId: string; flagKey?: never }
+    | { flagKey: string; flagId?: never }
+) & {
     appId: string;
-    flagId: string;
 }
 
 export interface UpdateUserFlagsRequest extends UpdateEntityFlagsBody {
@@ -340,7 +342,7 @@ export interface DefaultApiInterface {
     updateCompanyFlags(requestParameters: UpdateCompanyFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<UpdateEntityFlagsResponse>;
 
     /**
-     * Update a flag by ID. Supply at least one field. Omitted fields are unchanged. All changes are atomic.  `write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.  For an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.  Omit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.
+     * Supply exactly one of `flagId` or `flagKey` and at least one field to update. Keys are case-sensitive and scoped to the app. Omitted fields are unchanged. All changes are atomic.  `write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.  For an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.  Omit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.
      * @summary Update a flag
      * @param requestParameters Request parameters for this operation.
      * @throws {RequiredError}
@@ -348,7 +350,7 @@ export interface DefaultApiInterface {
     updateFlagRaw(requestParameters: UpdateFlagOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CreateFlag200Response>>;
 
     /**
-     * Update a flag by ID. Supply at least one field. Omitted fields are unchanged. All changes are atomic.  `write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.  For an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.  Omit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.
+     * Supply exactly one of `flagId` or `flagKey` and at least one field to update. Keys are case-sensitive and scoped to the app. Omitted fields are unchanged. All changes are atomic.  `write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.  For an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.  Omit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.
      * Update a flag
      */
     updateFlag(requestParameters: UpdateFlagOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CreateFlag200Response>;
@@ -1099,7 +1101,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Update a flag by ID. Supply at least one field. Omitted fields are unchanged. All changes are atomic.  `write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.  For an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.  Omit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.
+     * Supply exactly one of `flagId` or `flagKey` and at least one field to update. Keys are case-sensitive and scoped to the app. Omitted fields are unchanged. All changes are atomic.  `write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.  For an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.  Omit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.
      * Update a flag
      */
     async updateFlagRaw(requestParameters: UpdateFlagOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CreateFlag200Response>> {
@@ -1110,11 +1112,8 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
             );
         }
 
-        if (requestParameters['flagId'] == null) {
-            throw new runtime.RequiredError(
-                'flagId',
-                'Required parameter "flagId" was null or undefined when calling updateFlag().'
-            );
+        if ((requestParameters.flagId === undefined) === (requestParameters.flagKey === undefined)) {
+            throw new runtime.RequiredError('flagId', 'Provide exactly one of flagId or flagKey.');
         }
 
         const queryParameters: any = {};
@@ -1132,9 +1131,8 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
             }
         }
 
-        let urlPath = `/apps/{appId}/flags/{flagId}`;
+        let urlPath = `/apps/{appId}/flags`;
         urlPath = urlPath.replace(`{${"appId"}}`, encodeURIComponent(String(requestParameters['appId'])));
-        urlPath = urlPath.replace(`{${"flagId"}}`, encodeURIComponent(String(requestParameters['flagId'])));
 
         const response = await this.request({
             path: urlPath,
@@ -1150,6 +1148,8 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
                 isArchived: requestParameters['isArchived'],
                 targeting: requestParameters['targeting'],
                 stageId: requestParameters['stageId'],
+                flagId: requestParameters['flagId'],
+                flagKey: requestParameters['flagKey'],
             }),
         }, initOverrides);
 
@@ -1157,7 +1157,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Update a flag by ID. Supply at least one field. Omitted fields are unchanged. All changes are atomic.  `write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.  For an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.  Omit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.
+     * Supply exactly one of `flagId` or `flagKey` and at least one field to update. Keys are case-sensitive and scoped to the app. Omitted fields are unchanged. All changes are atomic.  `write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.  For an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.  Omit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.
      * Update a flag
      */
     async updateFlag(requestParameters: UpdateFlagOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CreateFlag200Response> {

@@ -9,6 +9,13 @@ const [input = "openapi.json", output = ".openapi.generated.json"] =
 const spec = JSON.parse(await readFile(input, "utf8"));
 const schemas = spec.components?.schemas ?? {};
 
+// The generator emits both selectors as optional fields, losing the oneOf
+// constraint. Keep it on the flattened method arguments in the API template.
+const updateFlag = spec.paths["/apps/{appId}/flags"]?.patch;
+if (updateFlag?.operationId === "updateFlag") {
+  updateFlag["x-flag-selector"] = true;
+}
+
 const capitalize = (s) => s[0].toUpperCase() + s.slice(1);
 
 for (const [name, schema] of Object.entries({ ...schemas })) {

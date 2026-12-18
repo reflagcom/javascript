@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { Api, ReflagApiError } from "../src/api";
+import { Api, createAppClient, ReflagApiError } from "../src/api";
 
 it("sends stage and targeting in a single flag PATCH without requiring a version", async () => {
   const fetchApi = vi.fn<typeof fetch>(async () =>
@@ -13,17 +13,18 @@ it("sends stage and targeting in a single flag PATCH without requiring a version
 
   const result = await api.updateFlag({
     appId: "app-123",
-    flagId: "flag-1",
+    flagKey: "new-checkout",
     stageId: "st44aj9qbq681a",
     targeting: { envId: "production", mode: "everyone" },
   });
 
   expect(fetchApi).toHaveBeenCalledTimes(1);
   expect(fetchApi).toHaveBeenCalledWith(
-    "https://example.test/apps/app-123/flags/flag-1",
+    "https://example.test/apps/app-123/flags",
     expect.objectContaining({ method: "PATCH" }),
   );
   expect(JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body))).toEqual({
+    flagKey: "new-checkout",
     stageId: "st44aj9qbq681a",
     targeting: { envId: "production", mode: "everyone" },
   });
@@ -35,17 +36,37 @@ it("preserves an explicit version zero and omits unchanged flag fields", async (
   const fetchApi = vi.fn<typeof fetch>(async () =>
     Response.json({ flag: { id: "flag-1" }, flagStateVersions: {} }),
   );
-  const api = new Api({ fetchApi });
+  const api = createAppClient("app-123", { fetchApi });
   const targeting = {
     envId: "production",
     mode: "none",
     expectedVersion: 0,
     changeDescription: "Pause rollout",
   } as const;
-  await api.updateFlag({ appId: "app-123", flagId: "flag-1", targeting });
+  await api.updateFlag({ flagId: "flag-1", targeting });
   expect(JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body))).toEqual({
+    flagId: "flag-1",
     targeting,
   });
+});
+
+it("requires exactly one flag selector before sending a request", async () => {
+  const fetchApi = vi.fn<typeof fetch>();
+  const api = new Api({ fetchApi });
+  const scoped = createAppClient("app-123", { fetchApi });
+  await expect(
+    // @ts-expect-error Missing flag selector.
+    api.updateFlag({ appId: "app-123", name: "Renamed" }),
+  ).rejects.toThrow("exactly one of flagId or flagKey");
+  await expect(
+    // @ts-expect-error An app-scoped client also rejects both identifiers.
+    scoped.updateFlag({
+      flagId: "flag-1",
+      flagKey: "checkout",
+      name: "Renamed",
+    }),
+  ).rejects.toThrow("exactly one of flagId or flagKey");
+  expect(fetchApi).not.toHaveBeenCalled();
 });
 
 describe("Api error normalization", () => {

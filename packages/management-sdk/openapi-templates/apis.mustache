@@ -22,8 +22,16 @@ import {
 
 {{#operations}}
 {{#operation}}
-{{#allParams.0}}
+{{#hasParams}}
+{{#vendorExtensions.x-flag-selector}}
+export type {{operationIdCamelCase}}Request = {{#bodyParam}}{{{dataType}}}{{/bodyParam}} & (
+    | { flagId: string; flagKey?: never }
+    | { flagKey: string; flagId?: never }
+) & {
+{{/vendorExtensions.x-flag-selector}}
+{{^vendorExtensions.x-flag-selector}}
 export interface {{#prefixParameterInterfaces}}{{classname}}{{/prefixParameterInterfaces}}{{operationIdCamelCase}}Request {{#bodyParam}}extends {{{dataType}}} {{/bodyParam}}{
+{{/vendorExtensions.x-flag-selector}}
 {{#allParams}}
     {{^isBodyParam}}
     {{paramName}}{{^required}}?{{/required}}: {{#isEnum}}{{{datatypeWithEnum}}}{{/isEnum}}{{^isEnum}}{{#hasReadOnly}}Omit<{{{dataType}}}, {{#readOnlyVars}}'{{baseName}}'{{^-last}}|{{/-last}}{{/readOnlyVars}}>{{/hasReadOnly}}{{^hasReadOnly}}{{{dataType}}}{{/hasReadOnly}}{{#isNullable}} | null{{/isNullable}}{{/isEnum}};
@@ -31,7 +39,7 @@ export interface {{#prefixParameterInterfaces}}{{classname}}{{/prefixParameterIn
 {{/allParams}}
 }
 
-{{/allParams.0}}
+{{/hasParams}}
 {{/operation}}
 {{/operations}}
 {{#withInterfaces}}
@@ -117,6 +125,12 @@ export class {{classname}} extends runtime.BaseAPI {
         {{/required}}
         {{/isBodyParam}}
         {{/allParams}}
+        {{#vendorExtensions.x-flag-selector}}
+        if ((requestParameters.flagId === undefined) === (requestParameters.flagKey === undefined)) {
+            throw new runtime.RequiredError('flagId', 'Provide exactly one of flagId or flagKey.');
+        }
+
+        {{/vendorExtensions.x-flag-selector}}
         const queryParameters: any = {};
 
         {{#queryParams}}
