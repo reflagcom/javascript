@@ -81,6 +81,11 @@ export interface FlagHeader {
      */
     archived: boolean;
     /**
+     * Flag-wide end-user opt-in setting. Opt-ins are inactive in environments targeting no one.
+     * @type {boolean}
+     */
+    optInEnabled: boolean;
+    /**
      * Whether the flag is stale
      * @type {boolean}
      */
@@ -143,6 +148,7 @@ export function instanceOfFlagHeader(value: object): value is FlagHeader {
     if (!('name' in value) || value['name'] === undefined) return false;
     if (!('flagType' in value) || value['flagType'] === undefined) return false;
     if (!('archived' in value) || value['archived'] === undefined) return false;
+    if (!('optInEnabled' in value) || value['optInEnabled'] === undefined) return false;
     if (!('stale' in value) || value['stale'] === undefined) return false;
     if (!('permanent' in value) || value['permanent'] === undefined) return false;
     if (!('codeRefsCleanedUp' in value) || value['codeRefsCleanedUp'] === undefined) return false;
@@ -168,6 +174,7 @@ export function FlagHeaderFromJSONTyped(json: any, ignoreDiscriminator: boolean)
         'stage': json['stage'] == null ? undefined : StageHeaderFromJSON(json['stage']),
         'owner': json['owner'] == null ? undefined : ReflagUserHeaderFromJSON(json['owner']),
         'archived': json['archived'],
+        'optInEnabled': json['optInEnabled'],
         'stale': json['stale'],
         'permanent': json['permanent'],
         'createdAt': json['createdAt'] == null ? undefined : json['createdAt'],
@@ -200,6 +207,7 @@ export function FlagHeaderToJSONTyped(value?: FlagHeader | null, ignoreDiscrimin
         'stage': StageHeaderToJSON(value['stage']),
         'owner': ReflagUserHeaderToJSON(value['owner']),
         'archived': value['archived'],
+        'optInEnabled': value['optInEnabled'],
         'stale': value['stale'],
         'permanent': value['permanent'],
         'createdAt': value['createdAt'],

@@ -33,6 +33,26 @@ it("sends stage and targeting in a single flag PATCH without requiring a version
   expect(result.flagStateVersions.production).toBe(42);
 });
 
+it.each([true, false])(
+  "sends and reads optInEnabled: %s without targeting",
+  async (optInEnabled) => {
+    const fetchApi = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        flag: { id: "flag-1", optInEnabled, secret: false },
+        flagStateVersions: {},
+      }),
+    );
+    const api = createAppClient("app-123", { fetchApi });
+    const update = { flagKey: "new-checkout", optInEnabled };
+    const result = await api.updateFlag(update);
+
+    expect(JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body))).toEqual(
+      update,
+    );
+    expect(result.flag.optInEnabled).toBe(optInEnabled);
+  },
+);
+
 it("preserves an explicit version zero and omits unchanged flag fields", async () => {
   const fetchApi = vi.fn<typeof fetch>(async () =>
     Response.json({ flag: { id: "flag-1" }, flagStateVersions: {} }),

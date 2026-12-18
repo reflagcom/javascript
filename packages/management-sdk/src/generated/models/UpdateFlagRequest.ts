@@ -52,6 +52,11 @@ export interface UpdateFlagRequest {
      */
     secret?: boolean;
     /**
+     * Enable or disable end-user opt-in across all environments for a public Boolean flag. Preserves memberships and targeting modes. Requires `write:flag:targeting`.
+     * @type {boolean}
+     */
+    optInEnabled?: boolean;
+    /**
      * True to archive, false to unarchive across all environments. Requires `write:flag:targeting`.
      * @type {boolean}
      */
@@ -90,6 +95,7 @@ export function UpdateFlagRequestFromJSONTyped(json: any, ignoreDiscriminator: b
         'ownerUserId': json['ownerUserId'] == null ? undefined : json['ownerUserId'],
         'permanent': json['permanent'] == null ? undefined : json['permanent'],
         'secret': json['secret'] == null ? undefined : json['secret'],
+        'optInEnabled': json['optInEnabled'] == null ? undefined : json['optInEnabled'],
         'isArchived': json['isArchived'] == null ? undefined : json['isArchived'],
         'targeting': json['targeting'] == null ? undefined : UpdateFlagRequestTargetingFromJSON(json['targeting']),
         'stageId': json['stageId'] == null ? undefined : json['stageId'],
@@ -112,6 +118,7 @@ export function UpdateFlagRequestToJSONTyped(value?: UpdateFlagRequest | null, i
         'ownerUserId': value['ownerUserId'],
         'permanent': value['permanent'],
         'secret': value['secret'],
+        'optInEnabled': value['optInEnabled'],
         'isArchived': value['isArchived'],
         'targeting': UpdateFlagRequestTargetingToJSON(value['targeting']),
         'stageId': value['stageId'],
