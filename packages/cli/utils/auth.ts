@@ -113,6 +113,13 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
       const current = await authStore.reload(baseUrl);
       if (!current || current.refreshToken === attempted.refreshToken) break;
       assertSameApi(current, baseUrl, apiUrl);
+      // Rotation keeps the OAuth client; a new sign-in registers a new one.
+      // Never let a paused command continue as whoever logged in meanwhile.
+      if (current.clientId !== attempted.clientId) {
+        throw new Error(
+          "You logged in again while this command ran. Run it again to use the new login.",
+        );
+      }
       if (!isExpiring(current)) return current.accessToken;
       stored = current;
     }

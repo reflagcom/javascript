@@ -176,9 +176,11 @@ export function isSessionRejected(error: unknown) {
 
 /** True when the token is expired or about to expire. Unknown expiry is treated as valid. */
 export function isExpiring(credentials: StoredCredentials, now = Date.now()) {
+  // Renew refreshable tokens a little early. A token that can't be renewed
+  // stays in use until it actually expires.
+  const skew = canRefresh(credentials) ? EXPIRY_SKEW_MS : 0;
   return (
-    credentials.expiresAt !== undefined &&
-    credentials.expiresAt - EXPIRY_SKEW_MS <= now
+    credentials.expiresAt !== undefined && credentials.expiresAt - skew <= now
   );
 }
 

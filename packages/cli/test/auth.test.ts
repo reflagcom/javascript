@@ -227,6 +227,33 @@ describe("getAccessToken", () => {
     expect(store.get(baseUrl)).toEqual(third);
   });
 
+  it("doesn't continue as a different login saved meanwhile", async () => {
+    store.set(baseUrl, expired);
+    onDisk = {
+      ...fresh,
+      accessToken: "someone-else",
+      refreshToken: "r-other",
+      clientId: "other",
+    };
+    vi.mocked(refreshCredentials).mockRejectedValueOnce(
+      new OAuthError("reused", "invalid_grant"),
+    );
+    const { getAccessToken } = await import("../utils/auth.js");
+
+    await expect(getAccessToken()).rejects.toThrow("logged in again");
+    expect(store.get(baseUrl)).toEqual(onDisk);
+  });
+
+  it("uses a non-refreshable token until it actually expires", async () => {
+    const shortLived = { accessToken: "short", expiresAt: Date.now() + 30_000 };
+    store.set(baseUrl, shortLived);
+    const { getAccessToken } = await import("../utils/auth.js");
+
+    await expect(getAccessToken()).resolves.toBe("short");
+    await expect(getAccessToken()).resolves.toBe("short");
+    expect(store.get(baseUrl)).toEqual(shortLived);
+  });
+
   it("doesn't use or renew a login for a different API", async () => {
     store.set(baseUrl, { ...expired, apiUrl: "https://other.example.com/api" });
     const { getAccessToken } = await import("../utils/auth.js");
