@@ -13,13 +13,21 @@
  */
 
 import { mapValues } from '../runtime';
+import type { UpdateFlagRequestTargeting } from './UpdateFlagRequestTargeting';
+import {
+    UpdateFlagRequestTargetingFromJSON,
+    UpdateFlagRequestTargetingFromJSONTyped,
+    UpdateFlagRequestTargetingToJSON,
+    UpdateFlagRequestTargetingToJSONTyped,
+} from './UpdateFlagRequestTargeting';
+
 /**
  * 
  * @interface UpdateFlagRequest
  */
 export interface UpdateFlagRequest {
     /**
-     * Name of the flag
+     * Flag name. Requires `write:flag`.
      * @type {string}
      */
     name?: string;
@@ -34,22 +42,32 @@ export interface UpdateFlagRequest {
      */
     ownerUserId?: string | null;
     /**
-     * 
+     * True for permanent, false for temporary. Temporary flags may be automatically archived if configured. Multivariate flags are always permanent. Requires `write:flag`.
      * @type {boolean}
      */
     permanent?: boolean;
     /**
-     * Whether the flag is secret
+     * True for server SDKs only, false to make the flag available to client SDKs too. Flags with end-user opt-in enabled cannot be secret. Requires `write:flag:targeting`.
      * @type {boolean}
      */
     secret?: boolean;
     /**
-     * 
+     * Enable or disable end-user opt-in across all environments for a public Boolean flag. Preserves memberships and targeting modes. Requires `write:flag:targeting`.
+     * @type {boolean}
+     */
+    optInEnabled?: boolean;
+    /**
+     * True to archive, false to unarchive across all environments. Requires `write:flag:targeting`.
      * @type {boolean}
      */
     isArchived?: boolean;
     /**
-     * Stage ID of the flag
+     * 
+     * @type {UpdateFlagRequestTargeting}
+     */
+    targeting?: UpdateFlagRequestTargeting;
+    /**
+     * Stage ID in this app for a Boolean flag. Does not apply the stage's targeting template or change rules. Cannot be cleared. Requires `write:flag:targeting`.
      * @type {string}
      */
     stageId?: string;
@@ -77,7 +95,9 @@ export function UpdateFlagRequestFromJSONTyped(json: any, ignoreDiscriminator: b
         'ownerUserId': json['ownerUserId'] == null ? undefined : json['ownerUserId'],
         'permanent': json['permanent'] == null ? undefined : json['permanent'],
         'secret': json['secret'] == null ? undefined : json['secret'],
+        'optInEnabled': json['optInEnabled'] == null ? undefined : json['optInEnabled'],
         'isArchived': json['isArchived'] == null ? undefined : json['isArchived'],
+        'targeting': json['targeting'] == null ? undefined : UpdateFlagRequestTargetingFromJSON(json['targeting']),
         'stageId': json['stageId'] == null ? undefined : json['stageId'],
     };
 }
@@ -98,7 +118,9 @@ export function UpdateFlagRequestToJSONTyped(value?: UpdateFlagRequest | null, i
         'ownerUserId': value['ownerUserId'],
         'permanent': value['permanent'],
         'secret': value['secret'],
+        'optInEnabled': value['optInEnabled'],
         'isArchived': value['isArchived'],
+        'targeting': UpdateFlagRequestTargetingToJSON(value['targeting']),
         'stageId': value['stageId'],
     };
 }

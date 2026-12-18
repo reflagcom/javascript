@@ -42,6 +42,7 @@ export * from './StageHeader';
 export * from './UpdateEntityFlagsBody';
 export * from './UpdateEntityFlagsResponse';
 export * from './UpdateFlagRequest';
+export * from './UpdateFlagRequestTargeting';
 export * from './UpsertCompany200Response';
 export * from './UpsertCompanyRequest';
 export * from './UpsertUser200Response';

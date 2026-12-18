@@ -6,12 +6,16 @@ import type {
 } from "./generated/runtime";
 import { ResponseError } from "./generated/runtime";
 
+// Distribute over request variants, not over the method itself. This keeps
+// mutually exclusive selectors intact when an app-scoped client omits appId.
+type WithoutAppId<A> = A extends unknown ? Omit<A, "appId"> : never;
+
 export type OmitAppIdParam<F> = F extends (
   arg1: infer A,
   ...rest: infer R
 ) => infer Ret
-  ? A extends { appId: string }
-    ? (arg1: Omit<A, "appId">, ...rest: R) => Ret
+  ? [A] extends [{ appId: string }]
+    ? (arg1: WithoutAppId<A>, ...rest: R) => Ret
     : F
   : F;
 

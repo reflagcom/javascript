@@ -515,6 +515,10 @@
                           "type": "boolean",
                           "description": "Whether the flag is archived"
                         },
+                        "optInEnabled": {
+                          "type": "boolean",
+                          "description": "Flag-wide end-user opt-in setting. Opt-ins are inactive in environments targeting no one."
+                        },
                         "stale": {
                           "type": "boolean",
                           "description": "Whether the flag is stale"
@@ -555,6 +559,14 @@
                           "description": "Timestamp when the flag was last tracked",
                           "type": "string"
                         },
+                        "secret": {
+                          "type": "boolean",
+                          "description": "Whether the flag is restricted to server SDKs"
+                        },
+                        "automatedSurveysEnabled": {
+                          "description": "Whether automated surveys are enabled for this flag",
+                          "type": "boolean"
+                        },
                         "parentFlagId": {
                           "description": "Parent flag ID",
                           "type": "string"
@@ -566,10 +578,12 @@
                         "name",
                         "flagType",
                         "archived",
+                        "optInEnabled",
                         "stale",
                         "permanent",
                         "codeRefsCleanedUp",
-                        "noRecentChecks"
+                        "noRecentChecks",
+                        "secret"
                       ],
                       "additionalProperties": false
                     },
@@ -627,12 +641,10 @@
             }
           }
         }
-      }
-    },
-    "/apps/{appId}/flags/{flagId}": {
+      },
       "patch": {
         "summary": "Update a flag",
-        "description": "Update an existing flag. Returns the current flag-state version for every environment, including any versions advanced by this update.",
+        "description": "Supply exactly one of `flagId` or `flagKey` and at least one field to update. Keys are case-sensitive and scoped to the app. Omitted fields are unchanged. All changes are atomic.\n\n`write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `optInEnabled`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.\n\nSet `optInEnabled` to true or false on a public Boolean flag to toggle end-user opt-in across all environments, including production. This does not change targeting modes. Opt-ins stay inactive where targeting is `none`. Disabling preserves memberships; re-enabling restores their effect. A flag cannot be both secret and opt-in enabled.\n\nFor an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.\n\nOmit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.",
         "operationId": "updateFlag",
         "parameters": [
           {
@@ -643,18 +655,10 @@
             },
             "required": true,
             "description": "App identifier"
-          },
-          {
-            "in": "path",
-            "name": "flagId",
-            "schema": {
-              "$ref": "#/components/schemas/flagId"
-            },
-            "required": true,
-            "description": "Flag ID"
           }
         ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -663,10 +667,10 @@
                   "name": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "Name of the flag"
+                    "description": "Flag name. Requires `write:flag`."
                   },
                   "description": {
-                    "description": "Description of the flag",
+                    "description": "Flag description, or null to clear. Requires `write:flag`.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -678,36 +682,127 @@
                     ]
                   },
                   "ownerUserId": {
-                    "type": [
-                      "string",
-                      "null"
+                    "description": "Organization member's user ID, or null to clear. Requires `write:flag`.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "permanent": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "True for permanent, false for temporary. Temporary flags may be automatically archived if configured. Multivariate flags are always permanent. Requires `write:flag`."
                   },
                   "secret": {
-                    "description": "Whether the flag is secret",
+                    "description": "True for server SDKs only, false to make the flag available to client SDKs too. Flags with end-user opt-in enabled cannot be secret. Requires `write:flag:targeting`.",
                     "type": "boolean"
+                  },
+                  "optInEnabled": {
+                    "type": "boolean",
+                    "description": "Enable or disable end-user opt-in across all environments for a public Boolean flag. Preserves memberships and targeting modes. Requires `write:flag:targeting`."
                   },
                   "isArchived": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "True to archive, false to unarchive across all environments. Requires `write:flag:targeting`."
+                  },
+                  "targeting": {
+                    "type": "object",
+                    "properties": {
+                      "envId": {
+                        "$ref": "#/components/schemas/envId"
+                      },
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "everyone",
+                          "none"
+                        ]
+                      },
+                      "expectedVersion": {
+                        "description": "Only apply the update if the version from getFlagTargeting still matches (0 if never saved). Omit to apply to the latest targeting. This is not flagStateVersion.",
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "changeDescription": {
+                        "description": "Reason for the change, recorded in targeting history.",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512
+                      }
+                    },
+                    "required": [
+                      "envId",
+                      "mode"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Enable or disable an active Boolean flag in one environment without deleting saved targets or rules. Requires `write:flag:targeting`."
                   },
                   "stageId": {
-                    "description": "Stage ID of the flag",
+                    "description": "Stage ID in this app for a Boolean flag. Does not apply the stage's targeting template or change rules. Cannot be cleared. Requires `write:flag:targeting`.",
                     "type": "string",
                     "minLength": 14,
                     "maxLength": 14
+                  },
+                  "flagId": {
+                    "$ref": "#/components/schemas/flagId"
+                  },
+                  "flagKey": {
+                    "$ref": "#/components/schemas/flagKey"
                   }
                 },
-                "additionalProperties": false
+                "additionalProperties": false,
+                "minProperties": 2,
+                "oneOf": [
+                  {
+                    "required": [
+                      "flagId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "flagKey"
+                    ]
+                  }
+                ]
+              },
+              "examples": {
+                "enableOptIn": {
+                  "value": {
+                    "flagKey": "new-checkout",
+                    "optInEnabled": true
+                  }
+                },
+                "rollout": {
+                  "value": {
+                    "flagKey": "new-checkout",
+                    "stageId": "st44aj9qbq681a",
+                    "targeting": {
+                      "envId": "production",
+                      "mode": "everyone"
+                    }
+                  }
+                },
+                "disable": {
+                  "value": {
+                    "flagId": "fl1k3j9qbq6811",
+                    "targeting": {
+                      "envId": "production",
+                      "mode": "none",
+                      "expectedVersion": 4
+                    }
+                  }
+                }
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Requested resource retrieved successfully",
+            "description": "Updated flag and current flag-state version for each environment. A metadata-only edit may leave versions unchanged.",
             "content": {
               "application/json": {
                 "schema": {
@@ -745,6 +840,10 @@
                           "type": "boolean",
                           "description": "Whether the flag is archived"
                         },
+                        "optInEnabled": {
+                          "type": "boolean",
+                          "description": "Flag-wide end-user opt-in setting. Opt-ins are inactive in environments targeting no one."
+                        },
                         "stale": {
                           "type": "boolean",
                           "description": "Whether the flag is stale"
@@ -785,6 +884,14 @@
                           "description": "Timestamp when the flag was last tracked",
                           "type": "string"
                         },
+                        "secret": {
+                          "type": "boolean",
+                          "description": "Whether the flag is restricted to server SDKs"
+                        },
+                        "automatedSurveysEnabled": {
+                          "description": "Whether automated surveys are enabled for this flag",
+                          "type": "boolean"
+                        },
                         "parentFlagId": {
                           "description": "Parent flag ID",
                           "type": "string"
@@ -796,10 +903,12 @@
                         "name",
                         "flagType",
                         "archived",
+                        "optInEnabled",
                         "stale",
                         "permanent",
                         "codeRefsCleanedUp",
-                        "noRecentChecks"
+                        "noRecentChecks",
+                        "secret"
                       ],
                       "additionalProperties": false
                     },
@@ -817,7 +926,7 @@
             }
           },
           "400": {
-            "description": "Bad Request",
+            "description": "Invalid update, owner or visibility, unsupported flag type, or a targeting change combined with archiving or unarchiving.",
             "content": {
               "application/json": {
                 "schema": {
@@ -837,7 +946,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Missing API key scopes, unsupported fields, plan or app restrictions, or an archived flag without `isArchived: false`. No changes are applied.",
             "content": {
               "application/json": {
                 "schema": {
@@ -847,7 +956,17 @@
             }
           },
           "404": {
-            "description": "Requested resource, or its parent, not found",
+            "description": "The app, flag, stage or environment was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The targeting version does not match, the flag is used in filters and cannot be archived, or another update holds the app lock.",
             "content": {
               "application/json": {
                 "schema": {
@@ -862,7 +981,7 @@
     "/apps/{appId}/flags/{flagKey}/targeting/{envId}": {
       "get": {
         "summary": "Get flag targeting for an environment",
-        "description": "Read a flag's authored targeting mode, saved explicit assignments, and compiled runtime enable rules with read scope. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.",
+        "description": "Read a Boolean flag's authored targeting mode, saved explicit assignments, and compiled runtime enable rules. Requires `read`. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.",
         "operationId": "getFlagTargeting",
         "parameters": [
           {
@@ -1265,7 +1384,7 @@
       },
       "patch": {
         "summary": "Update flag targeting for a company",
-        "description": "Update specific targeting for flags for a company in an environment. Returns the environment flag-state version containing the completed update.",
+        "description": "Add (`true`) or remove (`null`) specific Boolean flag assignments for a company in an environment. Requires `write:flag:targeting`. Returns the environment flag-state version containing the completed update.",
         "operationId": "updateCompanyFlags",
         "parameters": [
           {
@@ -1663,7 +1782,7 @@
       },
       "patch": {
         "summary": "Update flag targeting for a user",
-        "description": "Update specific targeting for flags for a user in an environment. Returns the environment flag-state version containing the completed update.",
+        "description": "Add (`true`) or remove (`null`) specific Boolean flag assignments for a user in an environment. Requires `write:flag:targeting`. Returns the environment flag-state version containing the completed update.",
         "operationId": "updateUserFlags",
         "parameters": [
           {
@@ -2406,6 +2525,10 @@
             "type": "boolean",
             "description": "Whether the flag is archived"
           },
+          "optInEnabled": {
+            "type": "boolean",
+            "description": "Flag-wide end-user opt-in setting. Opt-ins are inactive in environments targeting no one."
+          },
           "stale": {
             "type": "boolean",
             "description": "Whether the flag is stale"
@@ -2453,6 +2576,7 @@
           "name",
           "flagType",
           "archived",
+          "optInEnabled",
           "stale",
           "permanent",
           "codeRefsCleanedUp",
