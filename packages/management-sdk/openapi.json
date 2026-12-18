@@ -555,6 +555,14 @@
                           "description": "Timestamp when the flag was last tracked",
                           "type": "string"
                         },
+                        "secret": {
+                          "type": "boolean",
+                          "description": "Whether the flag is restricted to server SDKs"
+                        },
+                        "automatedSurveysEnabled": {
+                          "description": "Whether automated surveys are enabled for this flag",
+                          "type": "boolean"
+                        },
                         "parentFlagId": {
                           "description": "Parent flag ID",
                           "type": "string"
@@ -569,7 +577,8 @@
                         "stale",
                         "permanent",
                         "codeRefsCleanedUp",
-                        "noRecentChecks"
+                        "noRecentChecks",
+                        "secret"
                       ],
                       "additionalProperties": false
                     },
@@ -632,7 +641,7 @@
     "/apps/{appId}/flags/{flagId}": {
       "patch": {
         "summary": "Update a flag",
-        "description": "Update an existing flag. Returns the current flag-state version for every environment, including any versions advanced by this update.",
+        "description": "Update a flag by ID or use `key:<flagKey>` in place of its ID. Supply at least one field. Omitted fields are unchanged. All changes are atomic.\n\n`write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.\n\nFor an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.\n\nOmit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.",
         "operationId": "updateFlag",
         "parameters": [
           {
@@ -655,6 +664,7 @@
           }
         ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -663,10 +673,10 @@
                   "name": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "Name of the flag"
+                    "description": "Flag name. Requires `write:flag`."
                   },
                   "description": {
-                    "description": "Description of the flag",
+                    "description": "Flag description, or null to clear. Requires `write:flag`.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -678,36 +688,97 @@
                     ]
                   },
                   "ownerUserId": {
-                    "type": [
-                      "string",
-                      "null"
+                    "description": "Organization member's user ID, or null to clear. Requires `write:flag`.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "permanent": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "True for permanent, false for temporary. Temporary flags may be automatically archived if configured. Multivariate flags are always permanent. Requires `write:flag`."
                   },
                   "secret": {
-                    "description": "Whether the flag is secret",
+                    "description": "True for server SDKs only, false to make the flag available to client SDKs too. Flags with end-user opt-in enabled cannot be secret. Requires `write:flag:targeting`.",
                     "type": "boolean"
                   },
                   "isArchived": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "True to archive, false to unarchive across all environments. Requires `write:flag:targeting`."
+                  },
+                  "targeting": {
+                    "type": "object",
+                    "properties": {
+                      "envId": {
+                        "$ref": "#/components/schemas/envId"
+                      },
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "everyone",
+                          "none"
+                        ]
+                      },
+                      "expectedVersion": {
+                        "description": "Only apply the update if the version from getFlagTargeting still matches (0 if never saved). Omit to apply to the latest targeting. This is not flagStateVersion.",
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "changeDescription": {
+                        "description": "Reason for the change, recorded in targeting history.",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512
+                      }
+                    },
+                    "required": [
+                      "envId",
+                      "mode"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Enable or disable an active Boolean flag in one environment without deleting saved targets or rules. Requires `write:flag:targeting`."
                   },
                   "stageId": {
-                    "description": "Stage ID of the flag",
+                    "description": "Stage ID in this app for a Boolean flag. Does not apply the stage's targeting template or change rules. Cannot be cleared. Requires `write:flag:targeting`.",
                     "type": "string",
                     "minLength": 14,
                     "maxLength": 14
                   }
                 },
-                "additionalProperties": false
+                "additionalProperties": false,
+                "minProperties": 1
+              },
+              "examples": {
+                "rollout": {
+                  "value": {
+                    "stageId": "st44aj9qbq681a",
+                    "targeting": {
+                      "envId": "production",
+                      "mode": "everyone"
+                    }
+                  }
+                },
+                "disable": {
+                  "value": {
+                    "targeting": {
+                      "envId": "production",
+                      "mode": "none",
+                      "expectedVersion": 4
+                    }
+                  }
+                }
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Requested resource retrieved successfully",
+            "description": "Updated flag and current flag-state version for each environment. A metadata-only edit may leave versions unchanged.",
             "content": {
               "application/json": {
                 "schema": {
@@ -785,6 +856,14 @@
                           "description": "Timestamp when the flag was last tracked",
                           "type": "string"
                         },
+                        "secret": {
+                          "type": "boolean",
+                          "description": "Whether the flag is restricted to server SDKs"
+                        },
+                        "automatedSurveysEnabled": {
+                          "description": "Whether automated surveys are enabled for this flag",
+                          "type": "boolean"
+                        },
                         "parentFlagId": {
                           "description": "Parent flag ID",
                           "type": "string"
@@ -799,7 +878,8 @@
                         "stale",
                         "permanent",
                         "codeRefsCleanedUp",
-                        "noRecentChecks"
+                        "noRecentChecks",
+                        "secret"
                       ],
                       "additionalProperties": false
                     },
@@ -817,7 +897,7 @@
             }
           },
           "400": {
-            "description": "Bad Request",
+            "description": "Invalid update, owner or visibility, unsupported flag type, or a targeting change combined with archiving or unarchiving.",
             "content": {
               "application/json": {
                 "schema": {
@@ -837,7 +917,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Missing API key scopes, unsupported fields, plan or app restrictions, or an archived flag without `isArchived: false`. No changes are applied.",
             "content": {
               "application/json": {
                 "schema": {
@@ -847,7 +927,17 @@
             }
           },
           "404": {
-            "description": "Requested resource, or its parent, not found",
+            "description": "The app, flag, stage or environment was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The targeting version does not match, the flag is used in filters and cannot be archived, or another update holds the app lock.",
             "content": {
               "application/json": {
                 "schema": {
@@ -862,7 +952,7 @@
     "/apps/{appId}/flags/{flagKey}/targeting/{envId}": {
       "get": {
         "summary": "Get flag targeting for an environment",
-        "description": "Read a flag's authored targeting mode, saved explicit assignments, and compiled runtime enable rules with read scope. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.",
+        "description": "Read a Boolean flag's authored targeting mode, saved explicit assignments, and compiled runtime enable rules. Requires `read`. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.",
         "operationId": "getFlagTargeting",
         "parameters": [
           {
@@ -936,182 +1026,6 @@
           },
           "404": {
             "description": "Requested resource, or its parent, not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "patch": {
-        "summary": "Set a Boolean flag's targeting mode in one environment",
-        "operationId": "updateFlagTargetingMode",
-        "description": "Use `everyone` to enable the flag for everyone or `none` to disable it for everyone. Neither mode deletes saved targets or rules. This operation cannot set `some`, edit rules, change the flag's stage or opt-ins, or change other environments.\n\nRequires `write:flag:targeting` on the app or equivalent member permissions, including production targeting permission for production environments. Archived and multivariate flags cannot be updated here.\n\nGET this path first (requires `read`), then send its `version` as `expectedVersion`. A mode change creates a targeting history entry. If the version matches and the mode is already set, `updated` is false and no version is created. The returned `flagStateVersion` identifies the environment configuration, not SDK propagation.",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "appId",
-            "schema": {
-              "$ref": "#/components/schemas/appId"
-            },
-            "required": true,
-            "description": "App identifier"
-          },
-          {
-            "in": "path",
-            "name": "flagKey",
-            "schema": {
-              "$ref": "#/components/schemas/flagKey"
-            },
-            "required": true,
-            "description": "Unique flag key"
-          },
-          {
-            "in": "path",
-            "name": "envId",
-            "schema": {
-              "$ref": "#/components/schemas/envId"
-            },
-            "required": true,
-            "description": "Environment identifier"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "targetingMode": {
-                    "type": "string",
-                    "enum": [
-                      "everyone",
-                      "none"
-                    ]
-                  },
-                  "expectedVersion": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "description": "The version from GET on this path. Use 0 if no targeting version has been saved. This is not the environment flagStateVersion."
-                  },
-                  "changeDescription": {
-                    "description": "Reason for the change, recorded in targeting history.",
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 512
-                  }
-                },
-                "required": [
-                  "targetingMode",
-                  "expectedVersion"
-                ],
-                "additionalProperties": false
-              },
-              "examples": {
-                "enable": {
-                  "value": {
-                    "targetingMode": "everyone",
-                    "expectedVersion": 3
-                  }
-                },
-                "disable": {
-                  "value": {
-                    "targetingMode": "none",
-                    "expectedVersion": 4,
-                    "changeDescription": "Pause rollout"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Resulting targeting mode and versions",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "flagKey": {
-                      "$ref": "#/components/schemas/flagKey"
-                    },
-                    "targetingMode": {
-                      "type": "string",
-                      "enum": [
-                        "everyone",
-                        "none"
-                      ]
-                    },
-                    "version": {
-                      "$ref": "#/components/schemas/flagVersion"
-                    },
-                    "flagStateVersion": {
-                      "$ref": "#/components/schemas/flagStateVersion"
-                    },
-                    "updated": {
-                      "type": "boolean",
-                      "description": "True if this request created a new targeting version."
-                    }
-                  },
-                  "required": [
-                    "flagKey",
-                    "targetingMode",
-                    "version",
-                    "flagStateVersion",
-                    "updated"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Requested resource, or its parent, not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The targeting version does not match, even if the mode is already set. GET this path again and review the latest targeting before retrying.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1441,7 +1355,7 @@
       },
       "patch": {
         "summary": "Update flag targeting for a company",
-        "description": "Update specific targeting for flags for a company in an environment. Returns the environment flag-state version containing the completed update.",
+        "description": "Add (`true`) or remove (`null`) specific Boolean flag assignments for a company in an environment. Requires `write:flag:targeting`. Returns the environment flag-state version containing the completed update.",
         "operationId": "updateCompanyFlags",
         "parameters": [
           {
@@ -1839,7 +1753,7 @@
       },
       "patch": {
         "summary": "Update flag targeting for a user",
-        "description": "Update specific targeting for flags for a user in an environment. Returns the environment flag-state version containing the completed update.",
+        "description": "Add (`true`) or remove (`null`) specific Boolean flag assignments for a user in an environment. Requires `write:flag:targeting`. Returns the environment flag-state version containing the completed update.",
         "operationId": "updateUserFlags",
         "parameters": [
           {

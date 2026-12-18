@@ -131,6 +131,16 @@ export interface CreateFlag200ResponseFlag {
      */
     lastTrackAt?: string;
     /**
+     * Whether the flag is restricted to server SDKs
+     * @type {boolean}
+     */
+    secret: boolean;
+    /**
+     * Whether automated surveys are enabled for this flag
+     * @type {boolean}
+     */
+    automatedSurveysEnabled?: boolean;
+    /**
      * Parent flag ID
      * @type {string}
      */
@@ -152,6 +162,7 @@ export function instanceOfCreateFlag200ResponseFlag(value: object): value is Cre
     if (!('permanent' in value) || value['permanent'] === undefined) return false;
     if (!('codeRefsCleanedUp' in value) || value['codeRefsCleanedUp'] === undefined) return false;
     if (!('noRecentChecks' in value) || value['noRecentChecks'] === undefined) return false;
+    if (!('secret' in value) || value['secret'] === undefined) return false;
     return true;
 }
 
@@ -183,6 +194,8 @@ export function CreateFlag200ResponseFlagFromJSONTyped(json: any, ignoreDiscrimi
         'lastCheckAt': json['lastCheckAt'] == null ? undefined : json['lastCheckAt'],
         'noRecentChecks': json['noRecentChecks'],
         'lastTrackAt': json['lastTrackAt'] == null ? undefined : json['lastTrackAt'],
+        'secret': json['secret'],
+        'automatedSurveysEnabled': json['automatedSurveysEnabled'] == null ? undefined : json['automatedSurveysEnabled'],
         'parentFlagId': json['parentFlagId'] == null ? undefined : json['parentFlagId'],
     };
 }
@@ -216,6 +229,8 @@ export function CreateFlag200ResponseFlagToJSONTyped(value?: CreateFlag200Respon
         'lastCheckAt': value['lastCheckAt'],
         'noRecentChecks': value['noRecentChecks'],
         'lastTrackAt': value['lastTrackAt'],
+        'secret': value['secret'],
+        'automatedSurveysEnabled': value['automatedSurveysEnabled'],
         'parentFlagId': value['parentFlagId'],
     };
 }

@@ -13,13 +13,21 @@
  */
 
 import { mapValues } from '../runtime';
+import type { UpdateFlagRequestTargeting } from './UpdateFlagRequestTargeting';
+import {
+    UpdateFlagRequestTargetingFromJSON,
+    UpdateFlagRequestTargetingFromJSONTyped,
+    UpdateFlagRequestTargetingToJSON,
+    UpdateFlagRequestTargetingToJSONTyped,
+} from './UpdateFlagRequestTargeting';
+
 /**
  * 
  * @interface UpdateFlagRequest
  */
 export interface UpdateFlagRequest {
     /**
-     * Name of the flag
+     * Flag name. Requires `write:flag`.
      * @type {string}
      */
     name?: string;
@@ -34,22 +42,27 @@ export interface UpdateFlagRequest {
      */
     ownerUserId?: string | null;
     /**
-     * 
+     * True for permanent, false for temporary. Temporary flags may be automatically archived if configured. Multivariate flags are always permanent. Requires `write:flag`.
      * @type {boolean}
      */
     permanent?: boolean;
     /**
-     * Whether the flag is secret
+     * True for server SDKs only, false to make the flag available to client SDKs too. Flags with end-user opt-in enabled cannot be secret. Requires `write:flag:targeting`.
      * @type {boolean}
      */
     secret?: boolean;
     /**
-     * 
+     * True to archive, false to unarchive across all environments. Requires `write:flag:targeting`.
      * @type {boolean}
      */
     isArchived?: boolean;
     /**
-     * Stage ID of the flag
+     * 
+     * @type {UpdateFlagRequestTargeting}
+     */
+    targeting?: UpdateFlagRequestTargeting;
+    /**
+     * Stage ID in this app for a Boolean flag. Does not apply the stage's targeting template or change rules. Cannot be cleared. Requires `write:flag:targeting`.
      * @type {string}
      */
     stageId?: string;
@@ -78,6 +91,7 @@ export function UpdateFlagRequestFromJSONTyped(json: any, ignoreDiscriminator: b
         'permanent': json['permanent'] == null ? undefined : json['permanent'],
         'secret': json['secret'] == null ? undefined : json['secret'],
         'isArchived': json['isArchived'] == null ? undefined : json['isArchived'],
+        'targeting': json['targeting'] == null ? undefined : UpdateFlagRequestTargetingFromJSON(json['targeting']),
         'stageId': json['stageId'] == null ? undefined : json['stageId'],
     };
 }
@@ -99,6 +113,7 @@ export function UpdateFlagRequestToJSONTyped(value?: UpdateFlagRequest | null, i
         'permanent': value['permanent'],
         'secret': value['secret'],
         'isArchived': value['isArchived'],
+        'targeting': UpdateFlagRequestTargetingToJSON(value['targeting']),
         'stageId': value['stageId'],
     };
 }

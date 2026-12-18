@@ -2,36 +2,50 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Api, ReflagApiError } from "../src/api";
 
-it("sends top-level targeting fields as the PATCH body", async () => {
-  const response = {
-    flagKey: "new-checkout",
-    targetingMode: "everyone",
-    version: 1,
-    flagStateVersion: 42,
-    updated: true,
-  };
-  const fetchApi = vi.fn<typeof fetch>(async () => Response.json(response));
+it("sends stage and targeting in a single flag PATCH without requiring a version", async () => {
+  const fetchApi = vi.fn<typeof fetch>(async () =>
+    Response.json({
+      flag: { id: "flag-1", key: "new-checkout", secret: false },
+      flagStateVersions: { production: 42 },
+    }),
+  );
   const api = new Api({ basePath: "https://example.test", fetchApi });
 
-  const result = await api.updateFlagTargetingMode({
+  const result = await api.updateFlag({
     appId: "app-123",
-    flagKey: "new-checkout",
-    envId: "env-456",
-    targetingMode: "everyone",
-    expectedVersion: 0,
-    changeDescription: "Enable for everyone",
+    flagId: "key:new-checkout",
+    stageId: "st44aj9qbq681a",
+    targeting: { envId: "production", mode: "everyone" },
   });
 
+  expect(fetchApi).toHaveBeenCalledTimes(1);
   expect(fetchApi).toHaveBeenCalledWith(
-    "https://example.test/apps/app-123/flags/new-checkout/targeting/env-456",
+    "https://example.test/apps/app-123/flags/key%3Anew-checkout",
     expect.objectContaining({ method: "PATCH" }),
   );
   expect(JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body))).toEqual({
-    targetingMode: "everyone",
-    expectedVersion: 0,
-    changeDescription: "Enable for everyone",
+    stageId: "st44aj9qbq681a",
+    targeting: { envId: "production", mode: "everyone" },
   });
-  expect(result).toEqual(response);
+  expect(result.flag.secret).toBe(false);
+  expect(result.flagStateVersions.production).toBe(42);
+});
+
+it("preserves an explicit version zero and omits unchanged flag fields", async () => {
+  const fetchApi = vi.fn<typeof fetch>(async () =>
+    Response.json({ flag: { id: "flag-1" }, flagStateVersions: {} }),
+  );
+  const api = new Api({ fetchApi });
+  const targeting = {
+    envId: "production",
+    mode: "none",
+    expectedVersion: 0,
+    changeDescription: "Pause rollout",
+  } as const;
+  await api.updateFlag({ appId: "app-123", flagId: "flag-1", targeting });
+  expect(JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body))).toEqual({
+    targeting,
+  });
 });
 
 describe("Api error normalization", () => {

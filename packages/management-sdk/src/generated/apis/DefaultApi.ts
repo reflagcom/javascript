@@ -31,8 +31,6 @@ import type {
   UpdateEntityFlagsBody,
   UpdateEntityFlagsResponse,
   UpdateFlagRequest,
-  UpdateFlagTargetingMode200Response,
-  UpdateFlagTargetingModeRequest,
   UpsertCompany200Response,
   UpsertCompanyRequest,
   UpsertUser200Response,
@@ -71,10 +69,6 @@ import {
     UpdateEntityFlagsResponseToJSON,
     UpdateFlagRequestFromJSON,
     UpdateFlagRequestToJSON,
-    UpdateFlagTargetingMode200ResponseFromJSON,
-    UpdateFlagTargetingMode200ResponseToJSON,
-    UpdateFlagTargetingModeRequestFromJSON,
-    UpdateFlagTargetingModeRequestToJSON,
     UpsertCompany200ResponseFromJSON,
     UpsertCompany200ResponseToJSON,
     UpsertCompanyRequestFromJSON,
@@ -151,12 +145,6 @@ export interface UpdateCompanyFlagsRequest extends UpdateEntityFlagsBody {
 export interface UpdateFlagOperationRequest extends UpdateFlagRequest {
     appId: string;
     flagId: string;
-}
-
-export interface UpdateFlagTargetingModeOperationRequest extends UpdateFlagTargetingModeRequest {
-    appId: string;
-    flagKey: string;
-    envId: string;
 }
 
 export interface UpdateUserFlagsRequest extends UpdateEntityFlagsBody {
@@ -268,7 +256,7 @@ export interface DefaultApiInterface {
     getEnvironment(requestParameters: GetEnvironmentRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Environment>;
 
     /**
-     * Read a flag\'s authored targeting mode, saved explicit assignments, and compiled runtime enable rules with read scope. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.
+     * Read a Boolean flag\'s authored targeting mode, saved explicit assignments, and compiled runtime enable rules. Requires `read`. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.
      * @summary Get flag targeting for an environment
      * @param requestParameters Request parameters for this operation.
      * @throws {RequiredError}
@@ -276,7 +264,7 @@ export interface DefaultApiInterface {
     getFlagTargetingRaw(requestParameters: GetFlagTargetingRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<FlagTargeting>>;
 
     /**
-     * Read a flag\'s authored targeting mode, saved explicit assignments, and compiled runtime enable rules with read scope. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.
+     * Read a Boolean flag\'s authored targeting mode, saved explicit assignments, and compiled runtime enable rules. Requires `read`. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.
      * Get flag targeting for an environment
      */
     getFlagTargeting(requestParameters: GetFlagTargetingRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<FlagTargeting>;
@@ -338,7 +326,7 @@ export interface DefaultApiInterface {
     listFlags(requestParameters: ListFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<FlagHeaderCollection>;
 
     /**
-     * Update specific targeting for flags for a company in an environment. Returns the environment flag-state version containing the completed update.
+     * Add (`true`) or remove (`null`) specific Boolean flag assignments for a company in an environment. Requires `write:flag:targeting`. Returns the environment flag-state version containing the completed update.
      * @summary Update flag targeting for a company
      * @param requestParameters Request parameters for this operation.
      * @throws {RequiredError}
@@ -346,13 +334,13 @@ export interface DefaultApiInterface {
     updateCompanyFlagsRaw(requestParameters: UpdateCompanyFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<UpdateEntityFlagsResponse>>;
 
     /**
-     * Update specific targeting for flags for a company in an environment. Returns the environment flag-state version containing the completed update.
+     * Add (`true`) or remove (`null`) specific Boolean flag assignments for a company in an environment. Requires `write:flag:targeting`. Returns the environment flag-state version containing the completed update.
      * Update flag targeting for a company
      */
     updateCompanyFlags(requestParameters: UpdateCompanyFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<UpdateEntityFlagsResponse>;
 
     /**
-     * Update an existing flag. Returns the current flag-state version for every environment, including any versions advanced by this update.
+     * Update a flag by ID or use `key:<flagKey>` in place of its ID. Supply at least one field. Omitted fields are unchanged. All changes are atomic.  `write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.  For an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.  Omit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.
      * @summary Update a flag
      * @param requestParameters Request parameters for this operation.
      * @throws {RequiredError}
@@ -360,27 +348,13 @@ export interface DefaultApiInterface {
     updateFlagRaw(requestParameters: UpdateFlagOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CreateFlag200Response>>;
 
     /**
-     * Update an existing flag. Returns the current flag-state version for every environment, including any versions advanced by this update.
+     * Update a flag by ID or use `key:<flagKey>` in place of its ID. Supply at least one field. Omitted fields are unchanged. All changes are atomic.  `write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.  For an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.  Omit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.
      * Update a flag
      */
     updateFlag(requestParameters: UpdateFlagOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CreateFlag200Response>;
 
     /**
-     * Use `everyone` to enable the flag for everyone or `none` to disable it for everyone. Neither mode deletes saved targets or rules. This operation cannot set `some`, edit rules, change the flag\'s stage or opt-ins, or change other environments.  Requires `write:flag:targeting` on the app or equivalent member permissions, including production targeting permission for production environments. Archived and multivariate flags cannot be updated here.  GET this path first (requires `read`), then send its `version` as `expectedVersion`. A mode change creates a targeting history entry. If the version matches and the mode is already set, `updated` is false and no version is created. The returned `flagStateVersion` identifies the environment configuration, not SDK propagation.
-     * @summary Set a Boolean flag\'s targeting mode in one environment
-     * @param requestParameters Request parameters for this operation.
-     * @throws {RequiredError}
-     */
-    updateFlagTargetingModeRaw(requestParameters: UpdateFlagTargetingModeOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<UpdateFlagTargetingMode200Response>>;
-
-    /**
-     * Use `everyone` to enable the flag for everyone or `none` to disable it for everyone. Neither mode deletes saved targets or rules. This operation cannot set `some`, edit rules, change the flag\'s stage or opt-ins, or change other environments.  Requires `write:flag:targeting` on the app or equivalent member permissions, including production targeting permission for production environments. Archived and multivariate flags cannot be updated here.  GET this path first (requires `read`), then send its `version` as `expectedVersion`. A mode change creates a targeting history entry. If the version matches and the mode is already set, `updated` is false and no version is created. The returned `flagStateVersion` identifies the environment configuration, not SDK propagation.
-     * Set a Boolean flag\'s targeting mode in one environment
-     */
-    updateFlagTargetingMode(requestParameters: UpdateFlagTargetingModeOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<UpdateFlagTargetingMode200Response>;
-
-    /**
-     * Update specific targeting for flags for a user in an environment. Returns the environment flag-state version containing the completed update.
+     * Add (`true`) or remove (`null`) specific Boolean flag assignments for a user in an environment. Requires `write:flag:targeting`. Returns the environment flag-state version containing the completed update.
      * @summary Update flag targeting for a user
      * @param requestParameters Request parameters for this operation.
      * @throws {RequiredError}
@@ -388,7 +362,7 @@ export interface DefaultApiInterface {
     updateUserFlagsRaw(requestParameters: UpdateUserFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<UpdateEntityFlagsResponse>>;
 
     /**
-     * Update specific targeting for flags for a user in an environment. Returns the environment flag-state version containing the completed update.
+     * Add (`true`) or remove (`null`) specific Boolean flag assignments for a user in an environment. Requires `write:flag:targeting`. Returns the environment flag-state version containing the completed update.
      * Update flag targeting for a user
      */
     updateUserFlags(requestParameters: UpdateUserFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<UpdateEntityFlagsResponse>;
@@ -784,7 +758,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Read a flag\'s authored targeting mode, saved explicit assignments, and compiled runtime enable rules with read scope. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.
+     * Read a Boolean flag\'s authored targeting mode, saved explicit assignments, and compiled runtime enable rules. Requires `read`. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.
      * Get flag targeting for an environment
      */
     async getFlagTargetingRaw(requestParameters: GetFlagTargetingRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<FlagTargeting>> {
@@ -838,7 +812,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Read a flag\'s authored targeting mode, saved explicit assignments, and compiled runtime enable rules with read scope. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.
+     * Read a Boolean flag\'s authored targeting mode, saved explicit assignments, and compiled runtime enable rules. Requires `read`. Saved targets may remain configured while No one disables all effective rules. Version, mode, assignments, and effective rules come from one configuration snapshot. This does not guarantee SDK propagation or replay a live evaluation context.
      * Get flag targeting for an environment
      */
     async getFlagTargeting(requestParameters: GetFlagTargetingRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<FlagTargeting> {
@@ -1055,7 +1029,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Update specific targeting for flags for a company in an environment. Returns the environment flag-state version containing the completed update.
+     * Add (`true`) or remove (`null`) specific Boolean flag assignments for a company in an environment. Requires `write:flag:targeting`. Returns the environment flag-state version containing the completed update.
      * Update flag targeting for a company
      */
     async updateCompanyFlagsRaw(requestParameters: UpdateCompanyFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<UpdateEntityFlagsResponse>> {
@@ -1116,7 +1090,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Update specific targeting for flags for a company in an environment. Returns the environment flag-state version containing the completed update.
+     * Add (`true`) or remove (`null`) specific Boolean flag assignments for a company in an environment. Requires `write:flag:targeting`. Returns the environment flag-state version containing the completed update.
      * Update flag targeting for a company
      */
     async updateCompanyFlags(requestParameters: UpdateCompanyFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<UpdateEntityFlagsResponse> {
@@ -1125,7 +1099,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Update an existing flag. Returns the current flag-state version for every environment, including any versions advanced by this update.
+     * Update a flag by ID or use `key:<flagKey>` in place of its ID. Supply at least one field. Omitted fields are unchanged. All changes are atomic.  `write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.  For an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.  Omit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.
      * Update a flag
      */
     async updateFlagRaw(requestParameters: UpdateFlagOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CreateFlag200Response>> {
@@ -1174,6 +1148,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
                 permanent: requestParameters['permanent'],
                 secret: requestParameters['secret'],
                 isArchived: requestParameters['isArchived'],
+                targeting: requestParameters['targeting'],
                 stageId: requestParameters['stageId'],
             }),
         }, initOverrides);
@@ -1182,7 +1157,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Update an existing flag. Returns the current flag-state version for every environment, including any versions advanced by this update.
+     * Update a flag by ID or use `key:<flagKey>` in place of its ID. Supply at least one field. Omitted fields are unchanged. All changes are atomic.  `write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.  For an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.  Omit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.
      * Update a flag
      */
     async updateFlag(requestParameters: UpdateFlagOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CreateFlag200Response> {
@@ -1191,77 +1166,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Use `everyone` to enable the flag for everyone or `none` to disable it for everyone. Neither mode deletes saved targets or rules. This operation cannot set `some`, edit rules, change the flag\'s stage or opt-ins, or change other environments.  Requires `write:flag:targeting` on the app or equivalent member permissions, including production targeting permission for production environments. Archived and multivariate flags cannot be updated here.  GET this path first (requires `read`), then send its `version` as `expectedVersion`. A mode change creates a targeting history entry. If the version matches and the mode is already set, `updated` is false and no version is created. The returned `flagStateVersion` identifies the environment configuration, not SDK propagation.
-     * Set a Boolean flag\'s targeting mode in one environment
-     */
-    async updateFlagTargetingModeRaw(requestParameters: UpdateFlagTargetingModeOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<UpdateFlagTargetingMode200Response>> {
-        if (requestParameters['appId'] == null) {
-            throw new runtime.RequiredError(
-                'appId',
-                'Required parameter "appId" was null or undefined when calling updateFlagTargetingMode().'
-            );
-        }
-
-        if (requestParameters['flagKey'] == null) {
-            throw new runtime.RequiredError(
-                'flagKey',
-                'Required parameter "flagKey" was null or undefined when calling updateFlagTargetingMode().'
-            );
-        }
-
-        if (requestParameters['envId'] == null) {
-            throw new runtime.RequiredError(
-                'envId',
-                'Required parameter "envId" was null or undefined when calling updateFlagTargetingMode().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        headerParameters['Content-Type'] = 'application/json';
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("APIKey", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/apps/{appId}/flags/{flagKey}/targeting/{envId}`;
-        urlPath = urlPath.replace(`{${"appId"}}`, encodeURIComponent(String(requestParameters['appId'])));
-        urlPath = urlPath.replace(`{${"flagKey"}}`, encodeURIComponent(String(requestParameters['flagKey'])));
-        urlPath = urlPath.replace(`{${"envId"}}`, encodeURIComponent(String(requestParameters['envId'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'PATCH',
-            headers: headerParameters,
-            query: queryParameters,
-            body: UpdateFlagTargetingModeRequestToJSON({
-                targetingMode: requestParameters['targetingMode'],
-                expectedVersion: requestParameters['expectedVersion'],
-                changeDescription: requestParameters['changeDescription'],
-            }),
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response, (jsonValue) => UpdateFlagTargetingMode200ResponseFromJSON(jsonValue));
-    }
-
-    /**
-     * Use `everyone` to enable the flag for everyone or `none` to disable it for everyone. Neither mode deletes saved targets or rules. This operation cannot set `some`, edit rules, change the flag\'s stage or opt-ins, or change other environments.  Requires `write:flag:targeting` on the app or equivalent member permissions, including production targeting permission for production environments. Archived and multivariate flags cannot be updated here.  GET this path first (requires `read`), then send its `version` as `expectedVersion`. A mode change creates a targeting history entry. If the version matches and the mode is already set, `updated` is false and no version is created. The returned `flagStateVersion` identifies the environment configuration, not SDK propagation.
-     * Set a Boolean flag\'s targeting mode in one environment
-     */
-    async updateFlagTargetingMode(requestParameters: UpdateFlagTargetingModeOperationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<UpdateFlagTargetingMode200Response> {
-        const response = await this.updateFlagTargetingModeRaw(requestParameters, initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * Update specific targeting for flags for a user in an environment. Returns the environment flag-state version containing the completed update.
+     * Add (`true`) or remove (`null`) specific Boolean flag assignments for a user in an environment. Requires `write:flag:targeting`. Returns the environment flag-state version containing the completed update.
      * Update flag targeting for a user
      */
     async updateUserFlagsRaw(requestParameters: UpdateUserFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<UpdateEntityFlagsResponse>> {
@@ -1322,7 +1227,7 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
     }
 
     /**
-     * Update specific targeting for flags for a user in an environment. Returns the environment flag-state version containing the completed update.
+     * Add (`true`) or remove (`null`) specific Boolean flag assignments for a user in an environment. Requires `write:flag:targeting`. Returns the environment flag-state version containing the completed update.
      * Update flag targeting for a user
      */
     async updateUserFlags(requestParameters: UpdateUserFlagsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<UpdateEntityFlagsResponse> {
