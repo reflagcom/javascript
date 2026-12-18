@@ -42,6 +42,11 @@ export interface UpdateFlagRequest {
      */
     ownerUserId?: string | null;
     /**
+     * 
+     * @type {string}
+     */
+    ownerEmail?: string | null;
+    /**
      * True for permanent, false for temporary. Temporary flags may be automatically archived if configured. Multivariate flags are always permanent. Requires `write:flag`.
      * @type {boolean}
      */
@@ -93,6 +98,7 @@ export function UpdateFlagRequestFromJSONTyped(json: any, ignoreDiscriminator: b
         'name': json['name'] == null ? undefined : json['name'],
         'description': json['description'] == null ? undefined : json['description'],
         'ownerUserId': json['ownerUserId'] == null ? undefined : json['ownerUserId'],
+        'ownerEmail': json['ownerEmail'] == null ? undefined : json['ownerEmail'],
         'permanent': json['permanent'] == null ? undefined : json['permanent'],
         'secret': json['secret'] == null ? undefined : json['secret'],
         'optInEnabled': json['optInEnabled'] == null ? undefined : json['optInEnabled'],
@@ -116,6 +122,7 @@ export function UpdateFlagRequestToJSONTyped(value?: UpdateFlagRequest | null, i
         'name': value['name'],
         'description': value['description'],
         'ownerUserId': value['ownerUserId'],
+        'ownerEmail': value['ownerEmail'],
         'permanent': value['permanent'],
         'secret': value['secret'],
         'optInEnabled': value['optInEnabled'],

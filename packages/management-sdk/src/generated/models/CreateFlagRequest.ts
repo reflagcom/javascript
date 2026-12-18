@@ -58,6 +58,11 @@ export interface CreateFlagRequest {
     ownerUserId?: string | null;
     /**
      * 
+     * @type {string}
+     */
+    ownerEmail?: string | null;
+    /**
+     * 
      * @type {boolean}
      */
     permanent?: boolean;
@@ -95,6 +100,7 @@ export function CreateFlagRequestFromJSONTyped(json: any, ignoreDiscriminator: b
         'description': json['description'] == null ? undefined : json['description'],
         'stageId': json['stageId'] == null ? undefined : json['stageId'],
         'ownerUserId': json['ownerUserId'] == null ? undefined : json['ownerUserId'],
+        'ownerEmail': json['ownerEmail'] == null ? undefined : json['ownerEmail'],
         'permanent': json['permanent'] == null ? undefined : json['permanent'],
         'secret': json['secret'] == null ? undefined : json['secret'],
     };
@@ -117,6 +123,7 @@ export function CreateFlagRequestToJSONTyped(value?: CreateFlagRequest | null, i
         'description': value['description'],
         'stageId': value['stageId'],
         'ownerUserId': value['ownerUserId'],
+        'ownerEmail': value['ownerEmail'],
         'permanent': value['permanent'],
         'secret': value['secret'],
     };

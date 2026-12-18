@@ -15,7 +15,7 @@ import {
   listFlagValues,
   updateFlag,
 } from "../services/flags.js";
-import { resolveOwnerUserId } from "../services/owner.js";
+import { resolveOwner } from "../services/owner.js";
 import { configStore } from "../stores/config.js";
 import {
   handleError,
@@ -111,8 +111,7 @@ export const createFlagAction = async (
     }
 
     const stageId = stage ? resolveStageId(app, stage) : undefined;
-    const ownerUserId =
-      owner === undefined ? undefined : await resolveOwnerUserId(owner);
+    const ownerFields = owner === undefined ? {} : await resolveOwner(owner);
     const flagName = name;
     const flagKey = key;
     const flag = await step(
@@ -124,7 +123,7 @@ export const createFlagAction = async (
           key: flagKey,
           description,
           stageId,
-          ownerUserId,
+          ...ownerFields,
           permanent,
           secret,
         }),
@@ -321,13 +320,10 @@ export const updateFlagAction = async (
         options.description === undefined
           ? undefined
           : options.description || null,
-      ownerUserId:
-        options.owner === undefined
-          ? undefined
-          : await resolveOwnerUserId(options.owner),
       permanent: options.temporary ? false : options.permanent,
       secret: options.secret,
       optInEnabled: options.optIn,
+      ...(options.owner === undefined ? {} : await resolveOwner(options.owner)),
       stageId: options.stage ? resolveStageId(app, options.stage) : undefined,
     };
   } catch (error) {
@@ -454,7 +450,10 @@ export function registerFlagCommands(cli: Command) {
       .addOption(flagKeyOption)
       .option("-d, --description <text>", "Flag description.")
       .option("--stage <stage>", "Stage name or ID.")
-      .option("--owner <owner>", "`me`, or the owner's Reflag user ID.")
+      .option(
+        "--owner <owner>",
+        "Owner's email (a member of the organization), `me`, or Reflag user ID.",
+      )
       .option("--permanent", "Create a permanent flag instead of temporary.")
       .option("--secret", "Only make the flag available to server SDKs.")
       .addArgument(flagNameArgument)
@@ -487,7 +486,7 @@ export function registerFlagCommands(cli: Command) {
       .option("-d, --description <text>", 'New description ("" to clear).')
       .option(
         "--owner <owner>",
-        '`me`, or the owner\'s Reflag user ID ("" to clear).',
+        'Owner\'s email (a member of the organization), `me`, or Reflag user ID ("" to clear).',
       )
       .option("--stage <stage>", "Stage name or ID.")
       .option("--permanent", "Mark the flag permanent.")

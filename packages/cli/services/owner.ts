@@ -19,20 +19,23 @@ export async function getCurrentUser() {
   return user;
 }
 
+export type OwnerFields =
+  | { ownerUserId: string | null; ownerEmail?: undefined }
+  | { ownerEmail: string; ownerUserId?: undefined };
+
 /**
- * Resolve an `--owner` value for the flag APIs: `""` clears the owner, `me`
- * is the signed-in user, anything else is a Reflag user ID.
+ * Turn an `--owner` value into the flag API's owner field:
+ * - `""` clears the owner,
+ * - `me` is the signed-in user,
+ * - an email is matched by the API among the organization's members,
+ * - anything else is a Reflag user ID.
  */
-export async function resolveOwnerUserId(
-  value: string,
-): Promise<string | null> {
+export async function resolveOwner(value: string): Promise<OwnerFields> {
   const owner = value.trim();
-  if (!owner) return null;
-  if (owner.toLowerCase() === "me") return (await getCurrentUser()).id;
-  if (owner.includes("@")) {
-    throw new Error(
-      "Setting an owner by email isn't supported by the API yet. Use `--owner me`, or the owner's Reflag user ID.",
-    );
+  if (!owner) return { ownerUserId: null };
+  if (owner.toLowerCase() === "me") {
+    return { ownerUserId: (await getCurrentUser()).id };
   }
-  return owner;
+  if (owner.includes("@")) return { ownerEmail: owner };
+  return { ownerUserId: owner };
 }

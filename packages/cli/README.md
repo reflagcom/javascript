@@ -150,8 +150,8 @@ npx reflag envs get [env] [--show-secret]   # SDK keys; the secret key only with
 ```bash
 npx reflag flags list
 npx reflag flags get <flag-key> [--env <env>]
-npx reflag flags create "My Flag" [--key my-flag] [--description <text>] [--stage <stage>] [--owner me] [--permanent] [--secret]
-npx reflag flags update <flag-key> [--name <name>] [--description <text>] [--owner me] [--stage <stage>] \
+npx reflag flags create "My Flag" [--key my-flag] [--description <text>] [--stage <stage>] [--owner <email|me>] [--permanent] [--secret]
+npx reflag flags update <flag-key> [--name <name>] [--description <text>] [--owner <email|me>] [--stage <stage>] \
   [--permanent | --temporary] [--secret | --no-secret] [--opt-in | --no-opt-in]
 npx reflag flags enable <flag-key> [--env <env>] [-m <reason>] [--expected-version <n>]
 npx reflag flags disable <flag-key> [--env <env>] [-m <reason>] [--expected-version <n>]
@@ -163,7 +163,7 @@ npx reflag flags types [--out gen/flags.ts] [--format react]
 - `create` prompts for a name and key if you don't pass them. The key must match your app's flag key format.
 - `get` shows a flag's settings and, for Boolean flags, its targeting in one environment.
 - `get` shows the flag's details, a targeting summary for every environment, and the rules, companies and users targeted in one environment (production unless you pass `--env`).
-- `--owner me` makes you the owner (personal login only); `--owner ""` clears it on `update`. Owners by email need an API change that's in progress.
+- `--owner` takes a member's email, `me` (personal login only) or a Reflag user ID; `--owner ""` clears it on `update`. The owner must be a member of the organization.
 - `enable` targets everyone and `disable` targets no one in one environment. Saved targets and rules are kept. `--expected-version` applies the change only if the targeting version shown by `flags get` is unchanged.
 - `--stage` takes a stage name or ID (see `reflag apps get`).
 - `types` generates TypeScript types; `--format` is `react`, `node` or `vue`.

@@ -457,6 +457,19 @@
                       "null"
                     ]
                   },
+                  "ownerEmail": {
+                    "description": "Email of the organization member who owns the flag, matched case-insensitively. Use instead of `ownerUserId`; supplying both is rejected.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "email",
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "permanent": {
                     "default": false,
                     "type": "boolean"
@@ -644,7 +657,7 @@
       },
       "patch": {
         "summary": "Update a flag",
-        "description": "Supply exactly one of `flagId` or `flagKey` and at least one field to update. Keys are case-sensitive and scoped to the app. Omitted fields are unchanged. All changes are atomic.\n\n`write:flag` allows `name`, `description`, `ownerUserId` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `optInEnabled`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.\n\nSet `optInEnabled` to true or false on a public Boolean flag to toggle end-user opt-in across all environments, including production. This does not change targeting modes. Opt-ins stay inactive where targeting is `none`. Disabling preserves memberships; re-enabling restores their effect. A flag cannot be both secret and opt-in enabled.\n\nFor an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.\n\nOmit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.",
+        "description": "Supply exactly one of `flagId` or `flagKey` and at least one field to update. Keys are case-sensitive and scoped to the app. Omitted fields are unchanged. All changes are atomic.\n\n`write:flag` allows `name`, `description`, `ownerUserId`, `ownerEmail` and `permanent`. `write:flag:targeting` allows `isArchived`, `secret`, `optInEnabled`, `stageId` and `targeting`. Every supplied field requires its scope, even for unchanged values. Mixed updates require both scopes.\n\nSet `optInEnabled` to true or false on a public Boolean flag to toggle end-user opt-in across all environments, including production. This does not change targeting modes. Opt-ins stay inactive where targeting is `none`. Disabling preserves memberships; re-enabling restores their effect. A flag cannot be both secret and opt-in enabled.\n\nFor an active Boolean flag, set `targeting.mode` to `everyone` or `none` in `targeting.envId`. Saved targets, rules and opt-ins are preserved. Stage and visibility changes affect all environments, including production. Changing stage does not apply its targeting template. Archive or unarchive separately from targeting changes.\n\nOmit `targeting.expectedVersion` to apply the mode to the latest configuration, or pass the version from `getFlagTargeting` to reject concurrent edits. The response includes the current flag-state version for each environment, not the targeting version.",
         "operationId": "updateFlag",
         "parameters": [
           {
@@ -687,6 +700,19 @@
                       {
                         "type": "string",
                         "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ownerEmail": {
+                    "description": "Email of the organization member who owns the flag, matched case-insensitively, or null to clear. Use instead of `ownerUserId`; supplying both is rejected. Requires `write:flag`.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "email",
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                       },
                       {
                         "type": "null"

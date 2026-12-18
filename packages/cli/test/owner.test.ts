@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { resolveOwnerUserId } from "../services/owner.js";
+import { resolveOwner } from "../services/owner.js";
 import { authStore } from "../stores/auth.js";
 import { authRequest } from "../utils/auth.js";
 
@@ -18,21 +18,21 @@ beforeEach(() => {
 
 it("resolves me to the signed-in user", async () => {
   request.mockResolvedValueOnce({ user: { id: "u-me", email: "a@b.c" } });
-  await expect(resolveOwnerUserId("me")).resolves.toBe("u-me");
+  await expect(resolveOwner("me")).resolves.toEqual({ ownerUserId: "u-me" });
   expect(request).toHaveBeenCalledWith("/bootstrap");
 });
 
 it("refuses me with an API key", async () => {
   vi.mocked(authStore.isUsingApiKey).mockReturnValue(true);
-  await expect(resolveOwnerUserId("me")).rejects.toThrow(
-    "needs a personal login",
-  );
+  await expect(resolveOwner("me")).rejects.toThrow("needs a personal login");
   expect(request).not.toHaveBeenCalled();
 });
 
-it("clears, passes IDs through and rejects emails without requests", async () => {
-  await expect(resolveOwnerUserId("")).resolves.toBeNull();
-  await expect(resolveOwnerUserId("u-1")).resolves.toBe("u-1");
-  await expect(resolveOwnerUserId("a@b.c")).rejects.toThrow("by email");
+it("sends emails for the API to match and passes IDs through, without requests", async () => {
+  await expect(resolveOwner("")).resolves.toEqual({ ownerUserId: null });
+  await expect(resolveOwner("u-1")).resolves.toEqual({ ownerUserId: "u-1" });
+  await expect(resolveOwner(" Jane@Acme.com ")).resolves.toEqual({
+    ownerEmail: "Jane@Acme.com",
+  });
   expect(request).not.toHaveBeenCalled();
 });
