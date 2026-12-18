@@ -433,7 +433,8 @@ export const generateTypesAction = async () => {
 };
 
 const parseNonNegativeInt = (value: string) => {
-  const parsed = Number(value);
+  // Number("") is 0, a real version: a blank value must not pass as one.
+  const parsed = value.trim() ? Number(value) : NaN;
   if (!Number.isInteger(parsed) || parsed < 0) {
     throw new InvalidArgumentError("Expected a non-negative integer.");
   }

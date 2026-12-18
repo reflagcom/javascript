@@ -86,8 +86,17 @@ async function main() {
     const cleanedApiUrl = stripTrailingSlash(apiUrl?.trim());
 
     const apiKey = explicitApiKey ?? process.env.REFLAG_API_KEY;
+    // `REFLAG_API_KEY="$UNSET"` must not fall back to the personal login.
+    if (apiKey !== undefined && !apiKey.trim()) {
+      handleError(
+        new Error(
+          "REFLAG_API_KEY is set but empty. Set it to an API key, or unset it to use your personal login.",
+        ),
+        "Options",
+      );
+    }
 
-    if (typeof apiKey === "string" && apiKey.length > 0) {
+    if (apiKey) {
       info(
         chalk.yellow(
           "API key supplied. Using it instead of normal personal authentication.",

@@ -5,25 +5,29 @@ import { CONFIG_FILE_NAME, TYPE_FORMATS } from "./constants.js";
 
 export const debugOption = new Option("--debug", "Enable debug mode.");
 
+/**
+ * An unset variable in `--api-url "$URL"` must fail rather than fall back to
+ * the configured value. The message doesn't echo the value.
+ */
+export const nonBlank = (what: string) => (value: string) => {
+  if (!value.trim()) throw new InvalidArgumentError(`The ${what} is empty.`);
+  return value;
+};
+
 export const baseUrlOption = new Option(
   "--base-url <url>",
   `Reflag service URL (useful if behind a proxy). Falls back to baseUrl value in ${CONFIG_FILE_NAME}.`,
-);
+).argParser(nonBlank("base URL"));
 
 export const apiUrlOption = new Option(
   "--api-url <url>",
   `Reflag API URL (useful if behind a proxy). Falls back to apiUrl value in ${CONFIG_FILE_NAME} or baseUrl with /api appended.`,
-);
+).argParser(nonBlank("API URL"));
 
 export const apiKeyOption = new Option(
   "--api-key <key>",
   `Reflag API key. Can be used in CI/CD pipelines where logging in is not possible.`,
-).argParser((value) => {
-  // An unset variable in `--api-key "$KEY"` must not fall back to the
-  // personal login. The message doesn't echo the value.
-  if (!value.trim()) throw new InvalidArgumentError("The API key is empty.");
-  return value;
-});
+).argParser(nonBlank("API key"));
 
 export const appIdOption = new Option(
   "-a, --app-id <appId>",

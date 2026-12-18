@@ -122,3 +122,28 @@ it("refuses an empty --api-key instead of using the personal login", async () =>
   }
   expect(deleteEntity).not.toHaveBeenCalled();
 });
+
+it("refuses blank URLs and expected versions", async () => {
+  for (const args of [
+    ["--api-url", "", "users", "delete", "alice", "--yes"],
+    ["--base-url=", "users", "delete", "alice", "--yes"],
+    ["flags", "enable", "beta", "--expected-version", ""],
+    ["flags", "enable", "beta", "--expected-version= "],
+  ]) {
+    await expect(run(...args)).rejects.toThrow(CommanderError);
+  }
+  expect(deleteEntity).not.toHaveBeenCalled();
+  expect(updateFlag).not.toHaveBeenCalled();
+});
+
+it("still accepts an explicit version 0", async () => {
+  vi.mocked(updateFlag).mockResolvedValue({ key: "beta" } as never);
+  await run("flags", "enable", "beta", "--expected-version", "0");
+  expect(updateFlag).toHaveBeenCalledWith(
+    "app",
+    "beta",
+    expect.objectContaining({
+      targeting: expect.objectContaining({ expectedVersion: 0 }),
+    }),
+  );
+});

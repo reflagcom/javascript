@@ -91,6 +91,11 @@ export const mcpAction = async (options: {
       spinner.fail(
         `Failed to parse configuration file ${chalk.cyan(displayConfigPath)}.`,
       );
+      // Writing now would replace the user's other settings with ours.
+      handleError(
+        "Fix the file's JSON and run this again; it wasn't changed.",
+        "MCP Configuration",
+      );
     }
     spinner.succeed(
       `Read configuration file ${chalk.cyan(displayConfigPath)}.`,
