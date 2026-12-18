@@ -212,7 +212,6 @@ export const getFlagAction = async (
 type UpdateFlagOptions = {
   name?: string;
   description?: string;
-  owner?: string;
   permanent?: boolean;
   temporary?: boolean;
   secret?: boolean;
@@ -239,8 +238,6 @@ export const updateFlagAction = async (
         options.description === undefined
           ? undefined
           : options.description || null,
-      ownerUserId:
-        options.owner === undefined ? undefined : options.owner || null,
       permanent: options.temporary ? false : options.permanent,
       secret: options.secret,
       optInEnabled: options.optIn,
@@ -400,7 +397,6 @@ export function registerFlagCommands(cli: Command) {
       .argument("<flagKey>", "Flag key.")
       .option("--name <name>", "New flag name.")
       .option("-d, --description <text>", 'New description ("" to clear).')
-      .option("--owner <userId>", 'Owner\'s Reflag user ID ("" to clear).')
       .option("--stage <stage>", "Stage name or ID.")
       .option("--permanent", "Mark the flag permanent.")
       .option("--temporary", "Mark the flag temporary.")

@@ -151,7 +151,7 @@ npx reflag envs get [env] [--show-secret]   # SDK keys; the secret key only with
 npx reflag flags list
 npx reflag flags get <flag-key> [--env <env>]
 npx reflag flags create "My Flag" [--key my-flag] [--description <text>] [--stage <stage>] [--permanent] [--secret]
-npx reflag flags update <flag-key> [--name <name>] [--description <text>] [--owner <user-id>] [--stage <stage>] \
+npx reflag flags update <flag-key> [--name <name>] [--description <text>] [--stage <stage>] \
   [--permanent | --temporary] [--secret | --no-secret] [--opt-in | --no-opt-in]
 npx reflag flags enable <flag-key> [--env <env>] [-m <reason>] [--expected-version <n>]
 npx reflag flags disable <flag-key> [--env <env>] [-m <reason>] [--expected-version <n>]
