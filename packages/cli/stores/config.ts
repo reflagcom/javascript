@@ -98,9 +98,10 @@ class ConfigStore {
     try {
       const projectMetadataPath = await findUp("package.json");
       this.configPath = await findUp(CONFIG_FILE_NAME);
-      this.projectPath = dirname(
-        this.configPath ?? projectMetadataPath ?? process.cwd(),
-      );
+      // Use the directory containing the config or package.json; fall back
+      // to the working directory itself (not its parent).
+      const anchor = this.configPath ?? projectMetadataPath;
+      this.projectPath = anchor ? dirname(anchor) : process.cwd();
 
       if (!this.configPath) return;
 
@@ -157,7 +158,9 @@ class ConfigStore {
     } else {
       // Write to the project path
       const packageJSONPath = await findUp("package.json");
-      this.projectPath = dirname(packageJSONPath ?? process.cwd());
+      this.projectPath = packageJSONPath
+        ? dirname(packageJSONPath)
+        : process.cwd();
       this.configPath = join(this.projectPath, CONFIG_FILE_NAME);
       await writeFile(this.configPath, configJSON);
     }

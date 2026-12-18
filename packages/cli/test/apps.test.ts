@@ -1,13 +1,17 @@
 import { input, select } from "@inquirer/prompts";
 import { beforeEach, expect, it, vi } from "vitest";
 
+import { getApi } from "../services/api.js";
 import { authStore } from "../stores/auth.js";
 import { configStore } from "../stores/config.js";
 import { authRequest } from "../utils/auth.js";
 
 vi.mock("../utils/auth.js", () => ({ authRequest: vi.fn() }));
 vi.mock("@inquirer/prompts", () => ({ input: vi.fn(), select: vi.fn() }));
-vi.mock("../stores/auth.js", () => ({ authStore: { getToken: vi.fn() } }));
+vi.mock("../services/api.js", () => ({ getApi: vi.fn() }));
+vi.mock("../stores/auth.js", () => ({
+  authStore: { isUsingApiKey: vi.fn() },
+}));
 vi.mock("../stores/config.js", () => ({
   configStore: {
     getConfig: vi.fn(),
@@ -50,6 +54,25 @@ function app(id: string) {
 }
 
 const request = vi.mocked(authRequest);
+const api = { getApp: vi.fn(), listApps: vi.fn() };
+
+/** What the management API's getApp returns for an app in `orgs`. */
+function fullApp(id: string) {
+  const org = orgs.find(({ apps }) => apps.some((a) => a.id === id));
+  if (!org) {
+    return Promise.reject(
+      Object.assign(new Error("Not found"), { status: 404 }),
+    );
+  }
+  const { featureKeyFormat, apps, ...orgHeader } = org;
+  return Promise.resolve({
+    ...apps.find((a) => a.id === id)!,
+    org: orgHeader,
+    flagKeyFormat: featureKeyFormat,
+    stages: [],
+    segments: [],
+  });
+}
 const choose = vi.mocked(select);
 let orgId: string | undefined;
 
@@ -57,18 +80,17 @@ beforeEach(() => {
   vi.resetModules();
   vi.resetAllMocks();
   orgId = undefined;
-  vi.mocked(authStore.getToken).mockReturnValue({
-    token: "token",
-    isApiKey: false,
-  });
+  vi.mocked(authStore.isUsingApiKey).mockReturnValue(false);
+  vi.mocked(getApi).mockReturnValue(api as never);
+  api.getApp.mockImplementation(({ appId }) => fullApp(appId));
   vi.mocked(configStore.getConfig).mockImplementation((key) =>
     key === "orgId" ? orgId : "https://example.com",
   );
   request.mockResolvedValue({ data: orgs });
 });
 
-it("discovers apps across memberships and resolves an existing app ID without an org pin", async () => {
-  const { getApp, listApps } = await import("../services/apps.js");
+it("discovers apps across memberships", async () => {
+  const { listApps } = await import("../services/apps.js");
 
   expect(
     (await listApps()).map(({ name, id, org }) => [name, id, org.name]),
@@ -78,11 +100,23 @@ it("discovers apps across memberships and resolves an existing app ID without an
     ["App", "app-3", "Second"],
     ["App", "app-4", "Third"],
   ]);
+  expect(request).toHaveBeenCalledExactlyOnceWith("/orgs");
+});
+
+it("resolves one app with a single getApp call instead of listing organizations", async () => {
+  const { getApp } = await import("../services/apps.js");
+
   await expect(getApp("app-2")).resolves.toMatchObject({
-    org: { id: "org-2", featureKeyFormat: "camelCase" },
+    org: { id: "org-2" },
+    flagKeyFormat: "camelCase",
     environments: [{ id: "app-2-prod" }],
   });
-  expect(request).toHaveBeenCalledExactlyOnceWith("/orgs");
+  await getApp("app-2");
+  expect(api.getApp).toHaveBeenCalledExactlyOnceWith({ appId: "app-2" });
+  expect(request).not.toHaveBeenCalled();
+  await expect(getApp("missing")).rejects.toThrow(
+    "App 'missing' was not found or is not accessible.",
+  );
 });
 
 it("filters both app discovery and explicit app IDs to the selected org", async () => {
@@ -91,6 +125,7 @@ it("filters both app discovery and explicit app IDs to the selected org", async 
 
   expect((await listApps()).map(({ id }) => id)).toEqual(["app-2", "app-3"]);
   await expect(getApp("app-1")).rejects.toThrow("in organization 'org-2'");
+  await expect(getApp("app-2")).resolves.toMatchObject({ id: "app-2" });
 });
 
 it("rejects an unknown or inaccessible org without falling back", async () => {
@@ -102,23 +137,20 @@ it("rejects an unknown or inaccessible org without falling back", async () => {
   expect(request).toHaveBeenCalledExactlyOnceWith("/orgs");
 });
 
-it("keeps API keys bound to their original app and organization", async () => {
-  vi.mocked(authStore.getToken).mockReturnValue({
-    token: "token",
-    isApiKey: true,
-  });
-  request.mockResolvedValue({ org: { ...orgs[1], apps: [orgs[1].apps[1]] } });
-  const { getApp, listApps } = await import("../services/apps.js");
+it("lists only an API key's own app through the management API", async () => {
+  vi.mocked(authStore.isUsingApiKey).mockReturnValue(true);
+  api.listApps.mockResolvedValue({ data: [await fullApp("app-3")] });
+  const { listApps } = await import("../services/apps.js");
 
-  expect((await listApps()).map(({ id }) => id)).toEqual(["app-3"]);
-  await expect(getApp("app-2")).rejects.toThrow(
-    "App 'app-2' was not found or is not accessible",
-  );
+  expect(
+    (await listApps()).map(({ id, org }) => [id, org.id, org.featureKeyFormat]),
+  ).toEqual([["app-3", "org-2", "camelCase"]]);
   orgId = "org-1";
   await expect(listApps()).rejects.toThrow(
     "Organization 'org-1' was not found or is not accessible",
   );
-  expect(request).toHaveBeenCalledExactlyOnceWith("/bootstrap");
+  expect(api.listApps).toHaveBeenCalledExactlyOnceWith();
+  expect(request).not.toHaveBeenCalled();
 });
 
 function mockConfigCreation() {

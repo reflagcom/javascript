@@ -9,7 +9,11 @@ import { getApp, listOrganizations } from "../services/apps.js";
 import { configStore } from "../stores/config.js";
 import { DEFAULT_TYPES_OUTPUT, TYPE_FORMATS } from "../utils/constants.js";
 import { handleError } from "../utils/errors.js";
-import { appIdOption, overwriteOption } from "../utils/options.js";
+import {
+  appIdOption,
+  legacyAppIdOption,
+  overwriteOption,
+} from "../utils/options.js";
 
 type InitArgs = {
   appId?: string;
@@ -110,5 +114,6 @@ export function registerInitCommand(cli: Command) {
     .description("Initialize a new Reflag configuration.")
     .addOption(overwriteOption)
     .addOption(appIdOption)
+    .addOption(legacyAppIdOption)
     .action(initAction);
 }

@@ -5,6 +5,7 @@ import type { TypeFormat } from "../utils/constants.js";
 import {
   appIdOption,
   flagKeyOption,
+  legacyAppIdOption,
   flagNameArgument,
   typesFormatOption,
   typesOutOption,
@@ -38,9 +39,10 @@ export function registerNewCommand(cli: Command) {
   cli
     .command("new")
     .description(
-      "Initialize the Reflag CLI, authenticates, and creates a new flag.",
+      "Initialize the Reflag CLI if needed, create a new flag, and generate types.",
     )
     .addOption(appIdOption)
+    .addOption(legacyAppIdOption)
     .addOption(typesOutOption)
     .addOption(typesFormatOption)
     .addOption(flagKeyOption)

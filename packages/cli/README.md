@@ -99,110 +99,100 @@ You can override these settings using command-line options. With a personal logi
 
 ## Commands
 
+Commands that work on an app use `--app-id` (or `appId` in `reflag.config.json`). Commands that work on an environment take `--env <id-or-name>` and default to the app's production environment. If an app has several production environments, pass `--env`.
+
 ### `reflag init`
 
-Initialize a new `reflag.config.json`. If you can access multiple organizations, the CLI asks you to choose an organization and then an app. Pass `--org-id` to pin an organization in the new config, or `--appId` to choose the app directly.
+Initialize a new `reflag.config.json`. If you can access multiple organizations, the CLI asks you to choose an organization and then an app. Pass `--org-id` to pin an organization in the new config, or `--app-id` to choose the app directly.
 
 ```bash
-npx reflag init [--overwrite] [--org-id <org-id>] [--appId <app-id>]
+npx reflag init [--overwrite] [--org-id <org-id>] [--app-id <app-id>]
 ```
 
 Use `--overwrite` to replace an existing configuration.
 
 ### `reflag new [flagName]`
 
-All-in-one command to get started quickly. This command combines `init`, flag creation, and type generation in a single step. Use this for the fastest way to get up and running with Reflag.
+All-in-one command to get started quickly. This command combines `init`, flag creation, and type generation in a single step.
 
 ```bash
-npx reflag new "My Flag" [--appId <app-id>] [--key my-flag] [--out gen/flags.ts] [--format react]
+npx reflag new "My Flag" [--app-id <app-id>] [--key my-flag] [--out gen/flags.ts] [--format react]
 ```
 
-Options:
+If you prefer more control over each step, use the individual commands (`init`, `flags create`, `flags types`) instead.
 
-- `--key`: Specific key for the flag.
-- `--appId`: App ID to use.
-- `--out`: Path to generate TypeScript types.
-- `--format`: Format of the generated types (react, node, or vue).
+### `reflag login` / `reflag logout`
 
-If you prefer more control over each step, you can use the individual commands (`init`, `flags create`, `flags types`) instead.
+`login` signs you in through your browser. The CLI stores a refresh token in `~/.reflag-auth` (readable only by you) and renews your session automatically, so you don't need to log in again when an access token expires. Use `--force` to sign in again anyway.
 
-### `reflag login`
+`logout` revokes the refresh token and removes the stored credentials.
 
-Authenticate with your Reflag account. This stores your credentials securely for subsequent operations.
+Commands that need a login open the browser automatically in an interactive terminal. In CI or other non-interactive shells they fail immediately instead; use an API key there (see [Using in CI/CD Pipelines](#using-in-cicd-pipelines)).
+
+### `reflag apps`
 
 ```bash
-npx reflag login
+npx reflag apps list [--org-id <org-id>]   # apps across your organizations
+npx reflag apps get [app-id]               # environments, stages and segments
 ```
 
-### `reflag logout`
+Without an organization filter, a personal login lists apps across all your organizations. An API key lists only its own app.
 
-Sign out from your Reflag account and remove stored credentials.
+### `reflag envs`
 
 ```bash
-npx reflag logout
+npx reflag envs list
+npx reflag envs get [env] [--show-secret]   # SDK keys; the secret key only with --show-secret
 ```
 
 ### `reflag flags`
 
-Manage your Reflag flags with these subcommands:
-
-#### `reflag flags create [flagName]`
-
-Create a new flag in your Reflag app. The command guides you through the flag creation process with interactive prompts if options are not provided.
-
 ```bash
-npx reflag flags create "My Flag" [--appId <app-id>] [--key my-flag]
+npx reflag flags list
+npx reflag flags get <flag-key> [--env <env>]
+npx reflag flags create "My Flag" [--key my-flag] [--description <text>] [--stage <stage>] [--permanent] [--secret]
+npx reflag flags update <flag-key> [--name <name>] [--description <text>] [--owner <user-id>] [--stage <stage>] \
+  [--permanent | --temporary] [--secret | --no-secret] [--opt-in | --no-opt-in]
+npx reflag flags enable <flag-key> [--env <env>] [-m <reason>] [--expected-version <n>]
+npx reflag flags disable <flag-key> [--env <env>] [-m <reason>] [--expected-version <n>]
+npx reflag flags archive <flag-key>
+npx reflag flags unarchive <flag-key>
+npx reflag flags types [--out gen/flags.ts] [--format react]
 ```
 
-Options:
+- `create` prompts for a name and key if you don't pass them. The key must match your app's flag key format.
+- `get` shows a flag's settings and, for Boolean flags, its targeting in one environment.
+- `enable` targets everyone and `disable` targets no one in one environment. Saved targets and rules are kept. `--expected-version` applies the change only if the targeting version shown by `flags get` is unchanged.
+- `--stage` takes a stage name or ID (see `reflag apps get`).
+- `types` generates TypeScript types; `--format` is `react`, `node` or `vue`.
 
-- `--key`: Specific key for the flag.
-- `--appId`: App ID to use. The app's organization determines the key format.
+### `reflag companies` and `reflag users`
 
-#### `reflag flags list`
-
-List all flags for the current app. This helps you visualize what flags are available and their current configurations.
-
-```bash
-npx reflag flags list [--appId <app-id>]
-```
-
-Options:
-
-- `--appId`: App ID to use.
-
-#### `reflag flags types`
-
-Generate TypeScript types for your flags. This ensures type safety when using Reflag flags in your TypeScript/JavaScript applications.
+The two commands take the same subcommands. `<id>` is the company's or user's ID in your application.
 
 ```bash
-npx reflag flags types [--appId <app-id>] [--out gen/flags.ts] [--format react]
+npx reflag companies flags <id> [--env <env>]                   # which flags are enabled for the company
+npx reflag companies target <id> <flag-key...> [--remove] [-m <reason>]
+npx reflag companies upsert <id> [--name <name>] [--attribute plan=pro --attribute seats=10]
+npx reflag companies delete <id> [--delete-users] [--yes]
 ```
 
-Options:
-
-- `--appId`: App ID to use.
-- `--out`: Path to generate TypeScript types.
-- `--format`: Format of the generated types (react, node, or vue).
-
-### `reflag apps list`
-
-List available apps with their organization names and IDs. Without an organization filter, a personal login lists apps across all your organizations. An API key still lists only its own app.
-
-```bash
-npx reflag apps list [--org-id <org-id>]
-```
+`target` gives the company specific targeting for Boolean flags; `--remove` takes it away. `upsert` merges attributes as SDK tracking would; values that parse as JSON (numbers, `true`, `null`) keep their type. `delete` asks for confirmation unless you pass `--yes`.
 
 ## Global Options
 
 These options can be used with any command:
 
+- `--json`: Print results as JSON on stdout. Progress and status messages go to stderr, so output can be piped, for example to `jq`.
 - `--debug`: Enable debug mode for verbose output.
 - `--base-url <url>`: Set the base URL for Reflag API.
 - `--api-url <url>`: Set the API URL directly (overrides base URL).
 - `--api-key <key>`: Reflag API key for non-interactive authentication.
 - `--org-id <org-id>`: Restrict app discovery and commands to one organization. Overrides `orgId` in `reflag.config.json`.
+- `-v, --version`: Print the CLI version.
 - `--help`: Display help information for a command.
+
+The CLI checks npm for a newer version at most once a day. Set `REFLAG_NO_UPDATE_CHECK=1` to turn this off; it's always off when `CI` is set.
 
 ## AI-Assisted Development
 

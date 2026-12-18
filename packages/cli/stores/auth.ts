@@ -1,63 +1,119 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { AUTH_FILE } from "../utils/constants.js";
 
+/**
+ * Credentials obtained through the OAuth flow for one Reflag base URL.
+ *
+ * `refreshToken`, `clientId` and `tokenEndpoint` let the CLI renew an expired
+ * access token without opening the browser again.
+ */
+export type StoredCredentials = {
+  accessToken: string;
+  /** Epoch milliseconds. Absent for tokens saved by older CLI versions. */
+  expiresAt?: number;
+  refreshToken?: string;
+  clientId?: string;
+  tokenEndpoint?: string;
+  revocationEndpoint?: string;
+};
+
+type AuthFile = {
+  version: 2;
+  credentials: Record<string, StoredCredentials>;
+};
+
+/**
+ * Parse the auth file. Supports the current JSON format and the legacy
+ * `baseUrl|token` line format written by CLI versions up to 2.0.x.
+ */
+export function parseAuthFile(content: string): Map<string, StoredCredentials> {
+  const trimmed = content.trim();
+  if (!trimmed) return new Map();
+
+  if (trimmed.startsWith("{")) {
+    const parsed = JSON.parse(trimmed) as Partial<AuthFile>;
+    return new Map(
+      Object.entries(parsed.credentials ?? {}).filter(
+        ([, creds]) => typeof creds?.accessToken === "string",
+      ),
+    );
+  }
+
+  return new Map(
+    trimmed
+      .split("\n")
+      .map((line) => {
+        // Split on the last "|" only: tokens never contain it, but be safe.
+        const separator = line.lastIndexOf("|");
+        return [line.slice(0, separator), line.slice(separator + 1)] as const;
+      })
+      .filter(([baseUrl, token]) => baseUrl && token)
+      .map(([baseUrl, accessToken]) => [baseUrl, { accessToken }]),
+  );
+}
+
+export function serializeAuthFile(
+  credentials: Map<string, StoredCredentials>,
+): string {
+  const file: AuthFile = {
+    version: 2,
+    credentials: Object.fromEntries(credentials),
+  };
+  return JSON.stringify(file, null, 2);
+}
+
 class AuthStore {
-  protected tokens: Map<string, string> = new Map();
+  protected credentials: Map<string, StoredCredentials> = new Map();
   protected apiKey: string | undefined;
 
   async initialize() {
-    await this.loadTokenFile();
-  }
-
-  protected async loadTokenFile() {
     try {
-      const content = await readFile(AUTH_FILE, "utf-8");
-      this.tokens = new Map(
-        content
-          .split("\n")
-          .filter(Boolean)
-          .map((line) => {
-            const [baseUrl, token] = line.split("|");
-            return [baseUrl, token];
-          }),
-      );
+      this.credentials = parseAuthFile(await readFile(AUTH_FILE, "utf-8"));
     } catch {
-      // No tokens file found
+      // No (readable) auth file: treat as signed out.
     }
   }
 
-  protected async saveTokenFile(newTokens: Map<string, string>) {
-    const content = Array.from(newTokens.entries())
-      .map(([baseUrl, token]) => `${baseUrl}|${token}`)
-      .join("\n");
-
+  protected async save() {
     await mkdir(dirname(AUTH_FILE), { recursive: true });
-    await writeFile(AUTH_FILE, content);
-
-    this.tokens = newTokens;
+    // The file holds bearer and refresh tokens: keep it private to the user.
+    await writeFile(AUTH_FILE, serializeAuthFile(this.credentials), {
+      mode: 0o600,
+    });
+    // `mode` only applies on creation; tighten files written by older versions.
+    await chmod(AUTH_FILE, 0o600).catch(() => {
+      // Not supported on every platform (e.g. Windows); best effort.
+    });
   }
 
   getToken(baseUrl: string) {
     return {
-      token: this.apiKey || this.tokens.get(baseUrl),
+      token: this.apiKey || this.credentials.get(baseUrl)?.accessToken,
       isApiKey: !!this.apiKey,
     };
   }
 
-  async setToken(baseUrl: string, newToken: string | null) {
-    if (newToken) {
-      this.tokens.set(baseUrl, newToken);
-    } else {
-      this.tokens.delete(baseUrl);
-    }
+  getCredentials(baseUrl: string): StoredCredentials | undefined {
+    return this.credentials.get(baseUrl);
+  }
 
-    await this.saveTokenFile(this.tokens);
+  async setCredentials(baseUrl: string, credentials: StoredCredentials | null) {
+    if (credentials) {
+      this.credentials.set(baseUrl, credentials);
+    } else {
+      this.credentials.delete(baseUrl);
+    }
+    await this.save();
   }
 
   useApiKey(key: string) {
     this.apiKey = key;
+  }
+
+  isUsingApiKey() {
+    return !!this.apiKey;
   }
 }
 

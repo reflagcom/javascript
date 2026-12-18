@@ -5421,6 +5421,7 @@ __metadata:
   resolution: "@reflag/cli@workspace:packages/cli"
   dependencies:
     "@inquirer/prompts": "npm:^7.9.0"
+    "@reflag/management-sdk": "npm:^0.3.0"
     "@reflag/tsconfig": "npm:^0.0.2"
     "@types/express": "npm:^5.0.0"
     "@types/node": "npm:^22.5.1"
@@ -5472,7 +5473,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@reflag/management-sdk@workspace:*, @reflag/management-sdk@workspace:packages/management-sdk":
+"@reflag/management-sdk@npm:^0.3.0, @reflag/management-sdk@workspace:*, @reflag/management-sdk@workspace:packages/management-sdk":
   version: 0.0.0-use.local
   resolution: "@reflag/management-sdk@workspace:packages/management-sdk"
   dependencies:
