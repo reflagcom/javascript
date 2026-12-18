@@ -87,3 +87,22 @@ it("summarizes targeting", () => {
     "everyone",
   );
 });
+
+it("describes absolute date cutoffs as inclusive, like the evaluator", () => {
+  expect(
+    describeFilter({
+      type: "context",
+      field: "company.createdAt",
+      operator: "DATE_AFTER",
+      values: ["2026-01-01"],
+    } as never),
+  ).toContain("is on or after");
+  expect(
+    describeFilter({
+      type: "context",
+      field: "company.createdAt",
+      operator: "DATE_BEFORE",
+      values: ["2026-01-01"],
+    } as never),
+  ).toContain("is on or before");
+});

@@ -1,6 +1,6 @@
 import { confirm } from "@inquirer/prompts";
 import chalk from "chalk";
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 
 import type { Schema0 } from "@reflag/management-sdk";
 
@@ -45,7 +45,24 @@ export function parseAttribute(
   } catch {
     // Plain string.
   }
+  assertExactNumbers(key, text, value);
   return { ...previous, [key]: value };
+}
+
+/**
+ * JSON.parse rounds integers past 2^53 and turns 1e309 into Infinity (sent
+ * as null). Refuse numbers that wouldn't be stored as typed.
+ */
+function assertExactNumbers(key: string, text: string, value: unknown) {
+  const inexact = (v: unknown): boolean =>
+    typeof v === "number"
+      ? !Number.isFinite(v) || (Number.isInteger(v) && !Number.isSafeInteger(v))
+      : typeof v === "object" && v !== null && Object.values(v).some(inexact);
+  if (inexact(value)) {
+    throw new InvalidArgumentError(
+      `Attribute '${key}' has a number that can't be stored exactly: ${text}. Pass it as a JSON string instead, e.g. ${key}='"${text}"'.`,
+    );
+  }
 }
 
 async function resolveContext(tag: string, env?: string) {

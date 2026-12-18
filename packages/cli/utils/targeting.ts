@@ -15,8 +15,9 @@ const OPERATORS: Record<string, string> = {
   // Relative dates: the value is a number of days.
   AFTER: "is within the last",
   BEFORE: "is more than",
-  DATE_AFTER: "is after",
-  DATE_BEFORE: "is before",
+  // Inclusive, like the evaluator (>= and <=).
+  DATE_AFTER: "is on or after",
+  DATE_BEFORE: "is on or before",
   SET: "is set",
   NOT_SET: "is not set",
   IS_TRUE: "is true",

@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
+import { parseAttribute } from "../commands/entities.js";
 import { getApi } from "../services/api.js";
 import { type App, resolveEnvironment } from "../services/apps.js";
 import { deleteEntity } from "../services/flags.js";
@@ -31,4 +32,18 @@ it("rejects an empty --env instead of falling back to production", () => {
   expect(resolveEnvironment(app).id).toBe("env-prod");
   expect(() => resolveEnvironment(app, "")).toThrow("--env is empty");
   expect(() => resolveEnvironment(app, "  ")).toThrow("--env is empty");
+});
+
+it("refuses attribute numbers that wouldn't be stored exactly", () => {
+  expect(parseAttribute("plan=3")).toEqual({ plan: 3 });
+  expect(parseAttribute('id="9007199254740993"')).toEqual({
+    id: "9007199254740993",
+  });
+  for (const raw of [
+    "id=9007199254740993",
+    "big=1e309",
+    'meta={"id":9007199254740993}',
+  ]) {
+    expect(() => parseAttribute(raw)).toThrow("can't be stored exactly");
+  }
 });

@@ -93,6 +93,7 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
   }
 
   // Two attempts: the second uses a session another process rotated in.
+  let rejected: StoredCredentials | undefined;
   for (
     let attempt = 0;
     stored && canRefresh(stored) && attempt < 2;
@@ -107,6 +108,7 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
       // Only a rejected session means signing in again. Network errors,
       // rate limits and server errors surface and keep the session.
       if (!isSessionRejected(error)) throw error;
+      rejected = attempted;
       // Another CLI process may have rotated the refresh token meanwhile.
       const current = await authStore.reload(baseUrl);
       if (!current || current.refreshToken === attempted.refreshToken) break;
@@ -116,6 +118,13 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
     }
   }
 
+  if (rejected && stored !== rejected) {
+    // Other processes keep rotating the session: it's still valid, so keep
+    // it rather than delete a login we never tried.
+    throw new Error(
+      "Your Reflag session was renewed by another command while this one ran. Run it again.",
+    );
+  }
   if (stored) await authStore.setCredentials(baseUrl, null);
   if (!canPromptLogin()) throw new NotLoggedInError();
 
