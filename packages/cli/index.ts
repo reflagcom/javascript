@@ -84,6 +84,16 @@ async function main() {
     setJsonOutput(!!json);
     const cleanedBaseUrl = stripTrailingSlash(baseUrl?.trim());
     const cleanedApiUrl = stripTrailingSlash(apiUrl?.trim());
+    // `--api-url "$UNSET/"` is "/" and strips to nothing: fail rather than
+    // fall back to the configured URL.
+    for (const [flag, value] of [
+      ["--base-url", cleanedBaseUrl],
+      ["--api-url", cleanedApiUrl],
+    ] as const) {
+      if (value !== undefined && !value) {
+        handleError(new Error(`${flag} is empty.`), "Options");
+      }
+    }
 
     const apiKey = explicitApiKey ?? process.env.REFLAG_API_KEY;
     // `REFLAG_API_KEY="$UNSET"` must not fall back to the personal login.

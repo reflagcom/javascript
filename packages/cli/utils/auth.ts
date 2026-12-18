@@ -92,9 +92,15 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
     return stored.accessToken;
   }
 
-  if (stored && canRefresh(stored)) {
+  // Two attempts: the second uses a session another process rotated in.
+  for (
+    let attempt = 0;
+    stored && canRefresh(stored) && attempt < 2;
+    attempt++
+  ) {
+    const attempted: StoredCredentials = stored;
     try {
-      const refreshed = await refreshCredentials(stored);
+      const refreshed = await refreshCredentials(attempted);
       await authStore.setCredentials(baseUrl, refreshed);
       return refreshed.accessToken;
     } catch (error) {
@@ -103,11 +109,10 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
       if (!isSessionRejected(error)) throw error;
       // Another CLI process may have rotated the refresh token meanwhile.
       const current = await authStore.reload(baseUrl);
-      if (current && current.refreshToken !== stored.refreshToken) {
-        assertSameApi(current, baseUrl, apiUrl);
-        if (!isExpiring(current)) return current.accessToken;
-        stored = current;
-      }
+      if (!current || current.refreshToken === attempted.refreshToken) break;
+      assertSameApi(current, baseUrl, apiUrl);
+      if (!isExpiring(current)) return current.accessToken;
+      stored = current;
     }
   }
 

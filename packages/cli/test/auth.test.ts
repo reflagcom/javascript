@@ -197,6 +197,19 @@ describe("getAccessToken", () => {
     expect(store.get(baseUrl)).toEqual(onDisk);
   });
 
+  it("refreshes a rotated-in session whose access token is expiring", async () => {
+    store.set(baseUrl, expired);
+    onDisk = { ...expired, accessToken: "other-old", refreshToken: "r2" };
+    vi.mocked(refreshCredentials)
+      .mockRejectedValueOnce(new OAuthError("reused", "invalid_grant"))
+      .mockResolvedValueOnce({ ...fresh, accessToken: "renewed" });
+    const { getAccessToken } = await import("../utils/auth.js");
+
+    await expect(getAccessToken()).resolves.toBe("renewed");
+    expect(refreshCredentials).toHaveBeenLastCalledWith(onDisk);
+    expect(store.get(baseUrl)?.accessToken).toBe("renewed");
+  });
+
   it("doesn't use or renew a login for a different API", async () => {
     store.set(baseUrl, { ...expired, apiUrl: "https://other.example.com/api" });
     const { getAccessToken } = await import("../utils/auth.js");
