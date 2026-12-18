@@ -38,39 +38,13 @@ jobs:
         run: |
           yarn workspace @reflag/management-sdk update-spec
           yarn workspace @reflag/management-sdk generate
-      - name: Protect manual changes on the update branch
-        id: guard
-        shell: bash
-        run: |
-          # create-pull-request rebuilds its branch from the default branch.
-          # Only replace an untouched automation commit, never a reviewer's work.
-          remote=$(git ls-remote --heads origin "refs/heads/$UPDATE_BRANCH" | cut -f1)
-          if [[ -n "$remote" ]]; then
-            if ! git cat-file -e "$remote^{commit}" 2>/dev/null; then
-              echo "::notice::Skipping refresh: $UPDATE_BRANCH changed during generation."
-              exit 0
-            fi
-            committers=$(git log --format=%ce "HEAD..$remote")
-            if [[ -n "$committers" && "$committers" != '41898282+github-actions[bot]@users.noreply.github.com' ]]; then
-              echo "::notice::Skipping refresh: $UPDATE_BRANCH contains other commits. Finish the review and delete the branch before the next refresh."
-              exit 0
-            fi
-          fi
-          echo "refresh=true" >> "$GITHUB_OUTPUT"
       - name: Open or update a pull request if the spec or client changed
-        if: steps.guard.outputs.refresh == 'true'
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
-        with:
+        shell: bash
+        env:
           # Use the release bot so the pull request triggers Package CI.
-          token: ${{ secrets.CHANGESETS_BOT_TOKEN }}
-          branch: ${{ env.UPDATE_BRANCH }}
-          delete-branch: true
-          add-paths: |
-            packages/management-sdk/openapi.json
-            packages/management-sdk/src/generated
-          commit-message: "chore(management-sdk): refresh the OpenAPI spec and generated client"
-          title: "Update the Management SDK from the latest OpenAPI spec"
-          body: |
+          GH_TOKEN: ${{ secrets.CHANGESETS_BOT_TOKEN }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_BODY: |
             Refreshes the pinned [Management API spec](https://app.reflag.com/openapi.json)
             and regenerates the TypeScript client so it matches the published API.
 
@@ -80,3 +54,38 @@ jobs:
 
             Before merging, review changes to public types and methods for compatibility
             and add a changeset for `@reflag/management-sdk` if a release is needed.
+        run: |
+          bot='41898282+github-actions[bot]@users.noreply.github.com'
+          message='chore(management-sdk): refresh the OpenAPI spec and generated client'
+          ref="refs/heads/$UPDATE_BRANCH"
+          expected=$(git rev-parse --verify -q "refs/remotes/origin/$UPDATE_BRANCH" || true)
+          if [[ -n "$expected" ]]; then
+            commits=$(git log --format='%ce %s' "HEAD..$expected")
+            if [[ -n "$commits" && "$commits" != "$bot $message" ]]; then
+              echo "::notice::Skipping refresh: $UPDATE_BRANCH contains other commits. Finish reviewing it before the next refresh."
+              exit 0
+            fi
+          fi
+
+          # Bind updates and deletions to the exact commit we inspected. An
+          # empty expected SHA means the branch must still be absent.
+          push_update() {
+            git -c 'credential.helper=!gh auth git-credential' push \
+              --force-with-lease="$ref:$expected" origin "$1:$ref"
+          }
+
+          paths=(packages/management-sdk/openapi.json packages/management-sdk/src/generated)
+          git add -- "${paths[@]}"
+          if git diff --cached --quiet -- "${paths[@]}"; then
+            if [[ -n "$expected" ]]; then push_update ""; fi
+            exit 0
+          fi
+          if [[ -z "$expected" ]] || ! git diff --cached --quiet "$expected" -- "${paths[@]}"; then
+            git -c user.name='github-actions[bot]' -c user.email="$bot" commit -m "$message" -- "${paths[@]}"
+            push_update HEAD
+          fi
+          pr=$(gh pr list --base "$BASE_BRANCH" --head "$UPDATE_BRANCH" --json number --jq '.[0].number // empty')
+          if [[ -z "$pr" ]]; then
+            gh pr create --base "$BASE_BRANCH" --head "$UPDATE_BRANCH" \
+              --title 'Update the Management SDK from the latest OpenAPI spec' --body "$PR_BODY"
+          fi
