@@ -1,4 +1,4 @@
-import { Argument, Command, InvalidArgumentError, Option } from "commander";
+import { Argument, Command, Option } from "commander";
 
 import { SupportedEditors } from "../services/mcp.js";
 import { CONFIG_FILE_NAME, TYPE_FORMATS } from "./constants.js";
@@ -93,28 +93,38 @@ export const envOption = new Option(
 export const changeMessageOption = new Option(
   "-m, --message <message>",
   "Reason for the change, recorded in the flag's history.",
-).argParser(parseChangeMessage);
+);
+
+const looksLikeOption = (value: string) => /^--?[a-zA-Z]/.test(value);
 
 /**
- * Commander takes the next token as the message even when it is another
- * option, so `--message $REASON --env staging` with an unset REASON would
- * swallow `--env` and change production instead. Refuse option-like messages.
+ * Make every command fail on arguments Commander would otherwise misread:
+ *
+ * - Extra positional arguments are ignored by default, so a stray environment
+ *   name on `users delete alice staging` would be dropped and the production
+ *   user deleted.
+ * - An option that needs a value takes the next token even when it is another
+ *   option, so `--message $REASON --env staging` with an unset REASON would
+ *   swallow `--env` and change production instead. The error doesn't echo the
+ *   token, which may be a secret such as `--api-key=...`.
  */
-export function parseChangeMessage(value: string) {
-  if (/^--?[a-zA-Z]/.test(value)) {
-    throw new InvalidArgumentError(
-      `'${value}' looks like an option, not a message. Is the message missing?`,
-    );
-  }
-  return value;
-}
-
-/**
- * Commander ignores extra positional arguments by default, so a stray
- * environment name on `users delete alice staging` would be dropped and the
- * production user deleted. Make every command reject them.
- */
-export function rejectExcessArguments(command: Command) {
+export function strictParsing(command: Command, root = command) {
   command.allowExcessArguments(false);
-  command.commands.forEach(rejectExcessArguments);
+  for (const option of command.options) {
+    // Options are shared between commands: wrap each one once.
+    if (!option.required || strictOptions.has(option)) continue;
+    strictOptions.add(option);
+    const parse = option.parseArg;
+    option.argParser((value: string, previous: unknown) => {
+      if (looksLikeOption(value)) {
+        root.error(
+          `error: option '${option.flags}' is missing its value (the next argument is another option).`,
+        );
+      }
+      return parse ? parse(value, previous) : value;
+    });
+  }
+  command.commands.forEach((sub) => strictParsing(sub, root));
 }
+
+const strictOptions = new WeakSet<Option>();

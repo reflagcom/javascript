@@ -20,7 +20,7 @@ import {
   debugOption,
   jsonOption,
   orgIdOption,
-  rejectExcessArguments,
+  strictParsing,
 } from "./utils/options.js";
 import { info, setJsonOutput } from "./utils/output.js";
 import { stripTrailingSlash } from "./utils/urls.js";
@@ -132,7 +132,7 @@ async function main() {
   registerEntityCommandGroups(program);
   registerMcpCommand(program);
   registerRulesCommand(program);
-  rejectExcessArguments(program);
+  strictParsing(program);
 
   await program.parseAsync(process.argv);
 }

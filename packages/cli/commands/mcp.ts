@@ -49,8 +49,9 @@ export const mcpAction = async (options: {
   }
 
   if (options.scope === "local" && !fullLocalPath) {
-    throw new Error(
+    handleError(
       `${ConfigPaths[selectedEditor].name} has no project-local configuration. Use --scope global.`,
+      "MCP Configuration",
     );
   }
 

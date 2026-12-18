@@ -1,13 +1,19 @@
 import { Command, CommanderError } from "commander";
 import { beforeEach, expect, it, vi } from "vitest";
 
+import { registerEntityCommandGroups } from "../commands/entities.js";
 import { registerFlagCommands } from "../commands/flags.js";
-import { updateFlag } from "../services/flags.js";
-import { rejectExcessArguments } from "../utils/options.js";
+import { updateFlag, upsertEntity } from "../services/flags.js";
+import {
+  apiKeyOption,
+  baseUrlOption,
+  strictParsing,
+} from "../utils/options.js";
 
 vi.mock("../services/flags.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/flags.js")>()),
   updateFlag: vi.fn(),
+  upsertEntity: vi.fn(),
 }));
 vi.mock("../services/apps.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/apps.js")>()),
@@ -32,9 +38,11 @@ vi.mock("../stores/config.js", () => ({
 
 function cli() {
   const program = new Command().exitOverride();
-  program.configureOutput({ writeErr: () => undefined });
+  program.configureOutput({ writeErr: (text) => errors.push(text) });
+  program.addOption(baseUrlOption).addOption(apiKeyOption);
   registerFlagCommands(program);
-  rejectExcessArguments(program);
+  registerEntityCommandGroups(program);
+  strictParsing(program);
   for (const command of program.commands) {
     command.exitOverride();
     command.commands.forEach((sub) => sub.exitOverride());
@@ -44,7 +52,12 @@ function cli() {
 
 const run = (...args: string[]) => cli().parseAsync(args, { from: "user" });
 
-beforeEach(() => vi.clearAllMocks());
+let errors: string[] = [];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  errors = [];
+});
 
 it("refuses a missing --message that would swallow --env", async () => {
   await expect(
@@ -76,4 +89,26 @@ it("still accepts ordinary messages", async () => {
       }),
     }),
   );
+});
+
+it("refuses other missing values that would swallow an option", async () => {
+  await expect(
+    run("users", "upsert", "alice", "--name", "--env=staging"),
+  ).rejects.toThrow(CommanderError);
+  await expect(
+    run("users", "upsert", "alice", "--attribute", "--env=staging"),
+  ).rejects.toThrow(CommanderError);
+  await expect(
+    run("flags", "update", "beta", "--description", "--secret"),
+  ).rejects.toThrow(CommanderError);
+  expect(upsertEntity).not.toHaveBeenCalled();
+  expect(updateFlag).not.toHaveBeenCalled();
+});
+
+it("doesn't echo a swallowed secret", async () => {
+  await expect(
+    run("--base-url", "--api-key=secret-key", "flags", "list"),
+  ).rejects.toThrow(CommanderError);
+  expect(errors.join("")).toContain("--base-url");
+  expect(errors.join("")).not.toContain("secret-key");
 });
