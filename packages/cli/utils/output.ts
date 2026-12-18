@@ -1,4 +1,4 @@
-import ora from "ora";
+import ora, { type Ora } from "ora";
 
 import { handleError } from "./errors.js";
 
@@ -40,6 +40,22 @@ export function info(message: string) {
  * Run a step with a spinner (on stderr, hidden in `--json` mode) and exit
  * with a tagged error on failure.
  */
+let activeSpinner: Ora | undefined;
+
+/**
+ * Run `fn` with any running spinner stopped, so an interactive prompt (such
+ * as signing in) has the terminal's input and output to itself.
+ */
+export async function withoutSpinner<T>(fn: () => Promise<T>): Promise<T> {
+  const spinner = activeSpinner?.isSpinning ? activeSpinner : undefined;
+  spinner?.stop();
+  try {
+    return await fn();
+  } finally {
+    spinner?.start();
+  }
+}
+
 export async function step<T>(
   tag: string,
   text: string,
@@ -47,6 +63,7 @@ export async function step<T>(
   done?: string | ((result: T) => string),
 ): Promise<T> {
   const spinner = ora({ text, isSilent: jsonOutput }).start();
+  activeSpinner = spinner;
   try {
     const result = await fn();
     const message = typeof done === "function" ? done(result) : done;
@@ -55,6 +72,8 @@ export async function step<T>(
     return result;
   } catch (error) {
     spinner.fail();
-    handleError(error, tag);
+    return handleError(error, tag);
+  } finally {
+    if (activeSpinner === spinner) activeSpinner = undefined;
   }
 }
