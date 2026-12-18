@@ -128,6 +128,20 @@ it("filters both app discovery and explicit app IDs to the selected org", async 
   await expect(getApp("app-2")).resolves.toMatchObject({ id: "app-2" });
 });
 
+it("lists only member organizations unless one is pinned", async () => {
+  request.mockResolvedValue({
+    data: [
+      { ...orgs[0], userIsMember: true },
+      { ...orgs[1], userIsMember: false },
+    ],
+  });
+  const { listApps, listOrganizations } = await import("../services/apps.js");
+
+  expect((await listApps()).map(({ id }) => id)).toEqual(["app-1"]);
+  orgId = "org-2";
+  expect((await listOrganizations()).map(({ id }) => id)).toEqual(["org-2"]);
+});
+
 it("rejects an unknown or inaccessible org without falling back", async () => {
   orgId = "unavailable-org";
   const { listApps } = await import("../services/apps.js");

@@ -24,7 +24,14 @@ type OrgSummary = {
   featureKeyFormat: KeyFormat;
 };
 
-export type Organization = OrgSummary & { apps: AppSummary[] };
+export type Organization = OrgSummary & {
+  apps: AppSummary[];
+  /**
+   * False for organizations a Reflag staff account can access without being
+   * a member. Absent for API keys.
+   */
+  userIsMember?: boolean;
+};
 export type AppListItem = AppSummary & { org: OrgSummary };
 
 /** Full app details from the management API: environments, stages and segments. */
@@ -57,11 +64,17 @@ async function fetchOrganizations(): Promise<Organization[]> {
   return data;
 }
 
-/** Organizations (with their apps) the current credentials can access, honoring `orgId`. */
+/**
+ * Organizations (with their apps) you belong to, or the one pinned by
+ * `orgId`. Pinning can select any accessible organization, including ones
+ * Reflag staff can open without membership; listing never includes those.
+ */
 export async function listOrganizations(): Promise<Organization[]> {
   const orgs = await (organizations ??= fetchOrganizations());
   const orgId = configStore.getConfig("orgId");
-  if (orgId === undefined) return orgs;
+  if (orgId === undefined) {
+    return orgs.filter(({ userIsMember }) => userIsMember !== false);
+  }
 
   const org = orgs.find(({ id }) => id === orgId);
   if (!org) {

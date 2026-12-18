@@ -9,6 +9,9 @@ import { appIdOption, legacyAppIdOption } from "../utils/options.js";
 import { printResult, step } from "../utils/output.js";
 import { requireApp } from "./flags.js";
 
+const truncate = (text: string, max = 40) =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
+
 export const listAppsAction = async () => {
   const tag = "Apps List";
   const baseUrl = configStore.getConfig("baseUrl");
@@ -24,9 +27,9 @@ export const listAppsAction = async () => {
 
   printResult(apps, (data) =>
     data.map(({ name, id, org, demo }) => ({
-      name,
+      name: truncate(name),
       id,
-      organization: org.name,
+      organization: truncate(org.name),
       orgId: org.id,
       demo,
     })),

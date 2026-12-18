@@ -136,7 +136,7 @@ npx reflag apps list [--org-id <org-id>]   # apps across your organizations
 npx reflag apps get [app-id]               # environments, stages and segments
 ```
 
-Without an organization filter, a personal login lists apps across all your organizations. An API key lists only its own app.
+Without an organization filter, a personal login lists apps across all organizations you're a member of. An API key lists only its own app.
 
 ### `reflag envs`
 
