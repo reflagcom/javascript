@@ -12,7 +12,6 @@ concurrency: ${{ github.workflow }}
 
 jobs:
   update:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -20,6 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Manual runs should also compare against the default branch.
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - run: corepack enable
       - uses: actions/setup-node@v6
