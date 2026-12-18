@@ -4,6 +4,7 @@ import { program } from "commander";
 
 import { registerAppCommands } from "./commands/apps.js";
 import { registerAuthCommands } from "./commands/auth.js";
+import { registerEntityCommandGroups } from "./commands/entities.js";
 import { registerFlagCommands } from "./commands/flags.js";
 import { registerInitCommand } from "./commands/init.js";
 import { registerMcpCommand } from "./commands/mcp.js";
@@ -11,13 +12,17 @@ import { registerNewCommand } from "./commands/new.js";
 import { registerRulesCommand } from "./commands/rules.js";
 import { authStore } from "./stores/auth.js";
 import { configStore } from "./stores/config.js";
+import { handleError } from "./utils/errors.js";
 import {
   apiKeyOption,
   apiUrlOption,
   baseUrlOption,
   debugOption,
+  jsonOption,
   orgIdOption,
+  strictParsing,
 } from "./utils/options.js";
+import { info, setJsonOutput } from "./utils/output.js";
 import { stripTrailingSlash } from "./utils/urls.js";
 import { checkLatest as checkLatestVersion } from "./utils/version.js";
 
@@ -27,7 +32,11 @@ type Options = {
   apiUrl?: string;
   apiKey?: string;
   orgId?: string;
+  json?: boolean;
 };
+
+/** Commands that prompt or print setup status on stdout, so have no JSON result. */
+const NO_JSON_COMMANDS = new Set(["init", "mcp", "rules"]);
 
 async function main() {
   // Start a version check in the background
@@ -43,29 +52,62 @@ async function main() {
   await authStore.initialize();
   await configStore.initialize();
 
+  program
+    .name("reflag")
+    .description("Manage Reflag flags and generate flag types.")
+    .version(configStore.getClientVersion() ?? "unknown", "-v, --version");
+
   // Global options
   program.addOption(debugOption);
   program.addOption(baseUrlOption);
   program.addOption(apiUrlOption);
   program.addOption(apiKeyOption);
   program.addOption(orgIdOption);
+  program.addOption(jsonOption);
 
   // Pre-action hook
-  program.hook("preAction", async () => {
+  program.hook("preAction", async (_program, actionCommand) => {
     const {
       debug,
       baseUrl,
       apiUrl,
       apiKey: explicitApiKey,
       orgId,
+      json,
     } = program.opts<Options>();
+    if (json && NO_JSON_COMMANDS.has(actionCommand.name())) {
+      handleError(
+        new Error(`\`${actionCommand.name()}\` doesn't support --json.`),
+        "Options",
+      );
+    }
+    setJsonOutput(!!json);
     const cleanedBaseUrl = stripTrailingSlash(baseUrl?.trim());
     const cleanedApiUrl = stripTrailingSlash(apiUrl?.trim());
+    // `--api-url "$UNSET/"` is "/" and strips to nothing: fail rather than
+    // fall back to the configured URL.
+    for (const [flag, value] of [
+      ["--base-url", cleanedBaseUrl],
+      ["--api-url", cleanedApiUrl],
+    ] as const) {
+      if (value !== undefined && !value) {
+        handleError(new Error(`${flag} is empty.`), "Options");
+      }
+    }
 
     const apiKey = explicitApiKey ?? process.env.REFLAG_API_KEY;
+    // `REFLAG_API_KEY="$UNSET"` must not fall back to the personal login.
+    if (apiKey !== undefined && !apiKey.trim()) {
+      handleError(
+        new Error(
+          "REFLAG_API_KEY is set but empty. Set it to an API key, or unset it to use your personal login.",
+        ),
+        "Options",
+      );
+    }
 
-    if (typeof apiKey === "string" && apiKey.length > 0) {
-      console.info(
+    if (apiKey) {
+      info(
         chalk.yellow(
           "API key supplied. Using it instead of normal personal authentication.",
         ),
@@ -83,7 +125,7 @@ async function main() {
       await cliVersionCheckPromise;
 
     if (isNewerAvailable) {
-      console.info(
+      info(
         `A new version of the CLI is available: ${chalk.yellow(
           currentVersion,
         )} -> ${chalk.green(latestVersion)}. Update to ensure you have the latest features and bug fixes.`,
@@ -91,12 +133,12 @@ async function main() {
     }
 
     if (debug) {
-      console.debug(chalk.cyan("\nDebug mode enabled."));
-      console.debug(
+      console.error(chalk.cyan("\nDebug mode enabled."));
+      console.error(
         "Reading config from:",
         chalk.cyan(configStore.getConfigPath()),
       );
-      console.table(configStore.getConfig());
+      console.error(configStore.getConfig());
     }
   });
 
@@ -106,10 +148,12 @@ async function main() {
   registerAuthCommands(program);
   registerAppCommands(program);
   registerFlagCommands(program);
+  registerEntityCommandGroups(program);
   registerMcpCommand(program);
   registerRulesCommand(program);
+  strictParsing(program);
 
-  program.parse(process.argv);
+  await program.parseAsync(process.argv);
 }
 
 void main();

@@ -1,35 +1,48 @@
 import chalk from "chalk";
 import { Command } from "commander";
-import ora from "ora";
 
 import { authStore } from "../stores/auth.js";
 import { configStore } from "../stores/config.js";
-import { waitForAccessToken } from "../utils/auth.js";
+import { LEGACY_AUTH_FILE } from "../utils/constants.js";
 import { handleError } from "../utils/errors.js";
+import {
+  canRefresh,
+  isExpiring,
+  loginWithBrowser,
+  revokeCredentials,
+} from "../utils/oauth.js";
+import { info } from "../utils/output.js";
 
-export const loginAction = async () => {
+export const loginAction = async ({ force }: { force?: boolean } = {}) => {
   const { baseUrl, apiUrl } = configStore.getConfig();
-  const { token, isApiKey } = authStore.getToken(baseUrl);
 
-  if (isApiKey) {
-    handleError(
-      "Login is not allowed when an API token was supplied.",
-      "Login",
-    );
+  if (authStore.isUsingApiKey()) {
+    handleError("Login is not allowed when an API key was supplied.", "Login");
   }
 
-  if (token) {
-    console.log("Already logged in, nothing to do.");
+  const stored = authStore.getCredentials(baseUrl);
+  // A session that can refresh itself counts as signed in even when the
+  // current access token has expired.
+  if (stored && !force && (canRefresh(stored) || !isExpiring(stored))) {
+    info(
+      `Already logged in to ${chalk.cyan(baseUrl)}. Use --force to sign in again.`,
+    );
     return;
   }
 
   try {
-    const { accessToken } = await waitForAccessToken(baseUrl, apiUrl);
-    await authStore.setToken(baseUrl, accessToken);
+    const credentials = await loginWithBrowser(baseUrl, apiUrl);
+    await authStore.setCredentials(baseUrl, credentials);
 
-    console.log(`Logged in to ${chalk.cyan(baseUrl)} successfully!`);
+    info(`Logged in to ${chalk.cyan(baseUrl)} successfully!`);
+    if (!credentials.refreshToken) {
+      info(
+        chalk.yellow(
+          "The server did not issue a refresh token, so you will need to log in again when this session expires.",
+        ),
+      );
+    }
   } catch (error) {
-    console.error("Login failed.");
     handleError(error, "Login");
   }
 };
@@ -37,34 +50,51 @@ export const loginAction = async () => {
 export const logoutAction = async () => {
   const baseUrl = configStore.getConfig("baseUrl");
 
-  const { token, isApiKey } = authStore.getToken(baseUrl);
-
-  if (isApiKey) {
+  if (authStore.isUsingApiKey()) {
     handleError(
-      "Logout is not allowed when an API token was supplied.",
+      "Logout is not allowed when an API key was supplied.",
       "Logout",
     );
   }
 
-  if (!token) {
-    console.log("Not logged in, nothing to do.");
+  const stored = authStore.getCredentials(baseUrl);
+  if (!stored) {
+    info("Not logged in, nothing to do.");
     return;
   }
 
-  const spinner = ora("Logging out...").start();
-
   try {
-    await authStore.setToken(baseUrl, null);
-
-    spinner.succeed("Logged out successfully!");
+    const revoked = await revokeCredentials(stored);
+    await authStore.setCredentials(baseUrl, null);
+    info("Logged out successfully!");
+    if (!revoked) {
+      info(
+        chalk.yellow(
+          "Couldn't confirm that the server revoked your session. It stays valid until it expires or you end it in Reflag.",
+        ),
+      );
+    }
+    if (await authStore.hasLegacyLogin(baseUrl)) {
+      info(
+        chalk.yellow(
+          `Reflag CLI 2.0 is still signed in through ${LEGACY_AUTH_FILE}. Run \`reflag logout\` with that version, or delete the file.`,
+        ),
+      );
+    }
   } catch (error) {
-    spinner.fail("Logout failed.");
     handleError(error, "Logout");
   }
 };
 
 export function registerAuthCommands(cli: Command) {
-  cli.command("login").description("Login to Reflag.").action(loginAction);
+  cli
+    .command("login")
+    .description("Log in to Reflag in your browser.")
+    .option("--force", "Sign in again even if already logged in.")
+    .action(loginAction);
 
-  cli.command("logout").description("Logout from Reflag.").action(logoutAction);
+  cli
+    .command("logout")
+    .description("Log out from Reflag.")
+    .action(logoutAction);
 }
