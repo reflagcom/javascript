@@ -22,7 +22,7 @@ export const loginAction = async ({
 
   if (authStore.isUsingApiKey()) {
     handleError(
-      "Login is not allowed while an API key is in use (--api-key or the REFLAG_API_KEY environment variable). Unset it to log in, e.g. `env -u REFLAG_API_KEY reflag login`.",
+      "Login is not allowed while an API key is in use (--api-key or the REFLAG_API_KEY environment variable). Unset REFLAG_API_KEY and leave out --api-key, then run the same command again.",
       "Login",
     );
   }
@@ -61,7 +61,7 @@ export const logoutAction = async () => {
 
   if (authStore.isUsingApiKey()) {
     handleError(
-      "Logout is not allowed while an API key is in use (--api-key or the REFLAG_API_KEY environment variable). Unset it to log out, e.g. `env -u REFLAG_API_KEY reflag logout`.",
+      "Logout is not allowed while an API key is in use (--api-key or the REFLAG_API_KEY environment variable). Unset REFLAG_API_KEY and leave out --api-key, then run the same command again.",
       "Logout",
     );
   }
