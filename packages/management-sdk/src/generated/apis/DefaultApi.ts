@@ -1139,18 +1139,11 @@ export class DefaultApi extends runtime.BaseAPI implements DefaultApiInterface {
             method: 'PATCH',
             headers: headerParameters,
             query: queryParameters,
-            body: UpdateFlagRequestToJSON({
-                name: requestParameters['name'],
-                description: requestParameters['description'],
-                ownerUserId: requestParameters['ownerUserId'],
-                permanent: requestParameters['permanent'],
-                secret: requestParameters['secret'],
-                isArchived: requestParameters['isArchived'],
-                targeting: requestParameters['targeting'],
-                stageId: requestParameters['stageId'],
-                flagId: requestParameters['flagId'],
-                flagKey: requestParameters['flagKey'],
-            }),
+            body: {
+                ...UpdateFlagRequestToJSON(requestParameters),
+                flagId: requestParameters.flagId,
+                flagKey: requestParameters.flagKey,
+            },
         }, initOverrides);
 
         return new runtime.JSONApiResponse(response, (jsonValue) => CreateFlag200ResponseFromJSON(jsonValue));

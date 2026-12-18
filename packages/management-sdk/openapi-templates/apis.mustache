@@ -324,6 +324,14 @@ export class {{classname}} extends runtime.BaseAPI {
             headers: headerParameters,
             query: queryParameters,
             {{#hasBodyParam}}
+            {{#vendorExtensions.x-flag-selector}}
+            body: {
+                ...{{#bodyParam}}{{dataType}}ToJSON(requestParameters){{/bodyParam}},
+                flagId: requestParameters.flagId,
+                flagKey: requestParameters.flagKey,
+            },
+            {{/vendorExtensions.x-flag-selector}}
+            {{^vendorExtensions.x-flag-selector}}
             {{#bodyParam}}
             {{^withoutRuntimeChecks}}
             body: {{dataType}}ToJSON({
@@ -340,6 +348,7 @@ export class {{classname}} extends runtime.BaseAPI {
             },
             {{/withoutRuntimeChecks}}
             {{/bodyParam}}
+            {{/vendorExtensions.x-flag-selector}}
             {{/hasBodyParam}}
             {{#hasFormParams}}
             body: formParams,

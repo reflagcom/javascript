@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { type UpdateFlagRequest, UpdateFlagRequestFromJSON } from "../src";
 import { Api, createAppClient, ReflagApiError } from "../src/api";
 
 it("sends stage and targeting in a single flag PATCH without requiring a version", async () => {
@@ -48,6 +49,27 @@ it("preserves an explicit version zero and omits unchanged flag fields", async (
     flagId: "flag-1",
     targeting,
   });
+});
+
+it("preserves selectors when spreading typed and deserialized updates", async () => {
+  const fetchApi = vi.fn<typeof fetch>(async () =>
+    Response.json({ flag: { id: "flag-1" }, flagStateVersions: {} }),
+  );
+  const api = new Api({ fetchApi });
+  const changes: UpdateFlagRequest = { name: "Renamed" };
+  const appId = "app-123";
+  const flagId = "flag-1";
+  await api.updateFlag({ ...changes, appId, flagId });
+  await api.updateFlag({
+    appId,
+    flagId,
+    ...UpdateFlagRequestFromJSON(changes),
+  });
+
+  expect(fetchApi).toHaveBeenCalledTimes(2);
+  for (const [, init] of fetchApi.mock.calls) {
+    expect(JSON.parse(String(init?.body))).toEqual({ flagId, name: "Renamed" });
+  }
 });
 
 it("requires exactly one flag selector before sending a request", async () => {

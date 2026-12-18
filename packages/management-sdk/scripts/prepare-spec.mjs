@@ -9,10 +9,16 @@ const [input = "openapi.json", output = ".openapi.generated.json"] =
 const spec = JSON.parse(await readFile(input, "utf8"));
 const schemas = spec.components?.schemas ?? {};
 
-// The generator emits both selectors as optional fields, losing the oneOf
-// constraint. Keep it on the flattened method arguments in the API template.
+// Keep UpdateFlagRequest and its JSON helpers limited to editable fields so
+// spreading an update cannot overwrite a caller's selector. The API template
+// enforces the exclusive choice and adds the selector to the wire body.
 const updateFlag = spec.paths["/apps/{appId}/flags"]?.patch;
 if (updateFlag?.operationId === "updateFlag") {
+  const schema = updateFlag.requestBody.content["application/json"].schema;
+  delete schema.properties.flagId;
+  delete schema.properties.flagKey;
+  delete schema.oneOf;
+  schema.minProperties = 1;
   updateFlag["x-flag-selector"] = true;
 }
 
