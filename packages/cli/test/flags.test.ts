@@ -204,3 +204,55 @@ describe("v2 flag services", () => {
     });
   });
 });
+
+describe("flags get --json", () => {
+  it("doesn't print SDK keys", async () => {
+    vi.resetModules();
+    vi.doMock("../services/apps.js", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("../services/apps.js")>()),
+      getApp: vi.fn().mockResolvedValue({
+        id: "app",
+        name: "App",
+        org: { id: "org", name: "Org" },
+        environments: [
+          {
+            id: "env-prod",
+            name: "Production",
+            isProduction: true,
+            sdkAccess: { publishableKey: "pub", secretKey: "sec_SECRET" },
+          },
+        ],
+      }),
+    }));
+    vi.doMock("../stores/config.js", () => ({
+      configStore: {
+        getConfig: (key?: string) => {
+          const config = { appId: "app", baseUrl: "https://app.example.com" };
+          return key ? config[key as keyof typeof config] : config;
+        },
+      },
+    }));
+    api.listFlags.mockResolvedValue(
+      list([{ ...enabled, flagType: "multivariate" }]),
+    );
+    const output = await import("../utils/output.js");
+    output.setJsonOutput(true);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      const { getFlagAction } = await import("../commands/flags.js");
+      await getFlagAction("enabled", {});
+      const printed = log.mock.calls.map((call) => String(call[0])).join("\n");
+      expect(JSON.parse(printed).environment).toEqual({
+        id: "env-prod",
+        name: "Production",
+        isProduction: true,
+      });
+      expect(printed).not.toContain("sec_SECRET");
+    } finally {
+      output.setJsonOutput(false);
+      log.mockRestore();
+      vi.doUnmock("../services/apps.js");
+      vi.doUnmock("../stores/config.js");
+    }
+  });
+});

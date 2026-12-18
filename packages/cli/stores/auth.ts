@@ -1,4 +1,11 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { AUTH_FILE } from "../utils/constants.js";
@@ -17,6 +24,11 @@ export type StoredCredentials = {
   clientId?: string;
   tokenEndpoint?: string;
   revocationEndpoint?: string;
+  /**
+   * API URL the user signed in for. Personal tokens are only sent to, and
+   * renewed for, this API.
+   */
+  apiUrl?: string;
 };
 
 type AuthFile = {
@@ -73,19 +85,45 @@ class AuthStore {
       this.credentials = parseAuthFile(await readFile(AUTH_FILE, "utf-8"));
     } catch {
       // No (readable) auth file: treat as signed out.
+      return;
+    }
+    // Older versions created the file with default permissions.
+    await chmod(AUTH_FILE, 0o600).catch(() => {
+      // Not supported on every platform (e.g. Windows); best effort.
+    });
+  }
+
+  /**
+   * Re-read one session from disk, e.g. after another CLI process may have
+   * rotated its refresh token.
+   */
+  async reload(baseUrl: string): Promise<StoredCredentials | undefined> {
+    try {
+      const onDisk = parseAuthFile(await readFile(AUTH_FILE, "utf-8"));
+      const credentials = onDisk.get(baseUrl);
+      if (credentials) this.credentials.set(baseUrl, credentials);
+      else this.credentials.delete(baseUrl);
+      return credentials;
+    } catch {
+      return this.credentials.get(baseUrl);
     }
   }
 
   protected async save() {
     await mkdir(dirname(AUTH_FILE), { recursive: true });
-    // The file holds bearer and refresh tokens: keep it private to the user.
-    await writeFile(AUTH_FILE, serializeAuthFile(this.credentials), {
-      mode: 0o600,
-    });
-    // `mode` only applies on creation; tighten files written by older versions.
-    await chmod(AUTH_FILE, 0o600).catch(() => {
-      // Not supported on every platform (e.g. Windows); best effort.
-    });
+    // The file holds bearer and refresh tokens. Write a new private file and
+    // replace the old one, so tokens never land in a file others could read.
+    const temp = `${AUTH_FILE}.${process.pid}.tmp`;
+    try {
+      await writeFile(temp, serializeAuthFile(this.credentials), {
+        mode: 0o600,
+        flag: "wx",
+      });
+      await rename(temp, AUTH_FILE);
+    } catch (error) {
+      await rm(temp, { force: true });
+      throw error;
+    }
   }
 
   getToken(baseUrl: string) {

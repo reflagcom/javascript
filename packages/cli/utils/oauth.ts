@@ -136,9 +136,10 @@ async function requestToken(
 
 function toCredentials(
   token: TokenResponse,
-  server: Pick<StoredCredentials, "clientId" | "tokenEndpoint"> & {
-    revocationEndpoint?: string;
-  },
+  server: Pick<
+    StoredCredentials,
+    "clientId" | "tokenEndpoint" | "revocationEndpoint" | "apiUrl"
+  >,
   previousRefreshToken?: string,
   now = Date.now(),
 ): StoredCredentials {
@@ -153,7 +154,24 @@ function toCredentials(
     clientId: server.clientId,
     tokenEndpoint: server.tokenEndpoint,
     revocationEndpoint: server.revocationEndpoint,
+    apiUrl: server.apiUrl,
   };
+}
+
+/** OAuth error codes that mean the stored session can't be used again. */
+const SESSION_REJECTED_CODES = new Set([
+  "invalid_grant",
+  "invalid_client",
+  "unauthorized_client",
+]);
+
+/** True when the server rejected the session, as opposed to a transient failure. */
+export function isSessionRejected(error: unknown) {
+  return (
+    error instanceof OAuthError &&
+    !!error.code &&
+    SESSION_REJECTED_CODES.has(error.code)
+  );
 }
 
 /** True when the token is expired or about to expire. Unknown expiry is treated as valid. */
@@ -322,6 +340,7 @@ export async function loginWithBrowser(
             clientId,
             tokenEndpoint: server.tokenEndpoint,
             revocationEndpoint: server.revocationEndpoint,
+            apiUrl,
           }),
         );
       } catch (tokenError) {

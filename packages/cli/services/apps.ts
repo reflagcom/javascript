@@ -128,7 +128,12 @@ async function loadApp(id: string): Promise<App> {
  * selector, use the app's production environment.
  */
 export function resolveEnvironment(app: App, selector?: string): Environment {
-  if (selector) {
+  if (selector !== undefined) {
+    if (!selector.trim()) {
+      throw new Error(
+        "--env is empty. Pass an environment name or ID, or leave the option out to use production.",
+      );
+    }
     const needle = selector.trim().toLowerCase();
     const env =
       app.environments.find(({ id }) => id === selector.trim()) ??

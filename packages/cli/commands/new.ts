@@ -2,6 +2,7 @@ import { Command } from "commander";
 
 import { configStore } from "../stores/config.js";
 import type { TypeFormat } from "../utils/constants.js";
+import { handleError } from "../utils/errors.js";
 import {
   appIdOption,
   flagKeyOption,
@@ -10,6 +11,7 @@ import {
   typesFormatOption,
   typesOutOption,
 } from "../utils/options.js";
+import { isJsonOutput } from "../utils/output.js";
 import { createFlagAction, generateTypesAction } from "./flags.js";
 import { initAction } from "./init.js";
 
@@ -24,6 +26,14 @@ export const newAction = async (
   name: string | undefined,
   { appId, out, format, key }: NewArgs,
 ) => {
+  if (isJsonOutput()) {
+    handleError(
+      new Error(
+        "`new` doesn't support --json. Use `flags create` and `flags types`, which do.",
+      ),
+      "New",
+    );
+  }
   if (!configStore.getConfigPath()) {
     await initAction({ appId });
   }

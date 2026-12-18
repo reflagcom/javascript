@@ -187,7 +187,8 @@ export async function deleteEntity(
       appId,
       envId,
       companyId: entityId,
-      deleteUsers,
+      // The API deletes the company's users unless told otherwise.
+      deleteUsers: deleteUsers ?? false,
     });
   } else {
     await api.deleteUser({ appId, envId, userId: entityId });

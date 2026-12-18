@@ -1,4 +1,5 @@
 import { authStore } from "../stores/auth.js";
+import type { StoredCredentials } from "../stores/auth.js";
 import { configStore } from "../stores/config.js";
 import {
   CLIENT_VERSION_HEADER_NAME,
@@ -8,8 +9,8 @@ import { ResponseError } from "./errors.js";
 import {
   canRefresh,
   isExpiring,
+  isSessionRejected,
   loginWithBrowser,
-  OAuthError,
   refreshCredentials,
 } from "./oauth.js";
 
@@ -55,9 +56,30 @@ export function getAccessToken({ forceRefresh = false } = {}) {
   return pendingToken;
 }
 
+const origin = (url: string) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return url;
+  }
+};
+
+/**
+ * Personal tokens only go to the API the user signed in for. A project that
+ * points `apiUrl` elsewhere needs its own sign-in.
+ */
+function assertSameApi(stored: StoredCredentials, apiUrl: string) {
+  if (stored.apiUrl && origin(stored.apiUrl) !== origin(apiUrl)) {
+    throw new Error(
+      `Your login is for ${origin(stored.apiUrl)}, but this project uses the API at ${origin(apiUrl)}. Run \`reflag login --force\` to sign in for it.`,
+    );
+  }
+}
+
 async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
   const { baseUrl, apiUrl } = configStore.getConfig();
-  const stored = authStore.getCredentials(baseUrl);
+  let stored = authStore.getCredentials(baseUrl);
+  if (stored) assertSameApi(stored, apiUrl);
 
   if (stored && !forceRefresh && !isExpiring(stored)) {
     return stored.accessToken;
@@ -69,9 +91,16 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
       await authStore.setCredentials(baseUrl, refreshed);
       return refreshed.accessToken;
     } catch (error) {
-      // A rejected refresh token means the session is over: sign in again.
-      // Anything else (network, 5xx) should surface rather than prompt.
-      if (!(error instanceof OAuthError && error.code)) throw error;
+      // Only a rejected session means signing in again. Network errors,
+      // rate limits and server errors surface and keep the session.
+      if (!isSessionRejected(error)) throw error;
+      // Another CLI process may have rotated the refresh token meanwhile.
+      const current = await authStore.reload(baseUrl);
+      if (current && current.refreshToken !== stored.refreshToken) {
+        assertSameApi(current, apiUrl);
+        if (!isExpiring(current)) return current.accessToken;
+        stored = current;
+      }
     }
   }
 

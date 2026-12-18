@@ -8,6 +8,8 @@ import {
 import { __test, OAuthError, refreshCredentials } from "../utils/oauth.js";
 
 const store = new Map<string, StoredCredentials>();
+/** What another process left in the auth file, if different from `store`. */
+let onDisk: StoredCredentials | undefined;
 let apiKey: string | undefined;
 
 vi.mock("../stores/auth.js", async (importOriginal) => ({
@@ -25,6 +27,10 @@ vi.mock("../stores/auth.js", async (importOriginal) => ({
       },
     ),
     isUsingApiKey: () => !!apiKey,
+    reload: async (baseUrl: string) => {
+      if (onDisk) store.set(baseUrl, onDisk);
+      return store.get(baseUrl);
+    },
   },
 }));
 
@@ -70,6 +76,7 @@ let isTTY: boolean | undefined;
 
 beforeEach(async () => {
   store.clear();
+  onDisk = undefined;
   apiKey = undefined;
   vi.clearAllMocks();
   vi.stubGlobal("fetch", fetchMock);
@@ -154,6 +161,41 @@ describe("getAccessToken", () => {
 
     await expect(getAccessToken()).rejects.toBeInstanceOf(NotLoggedInError);
     expect(store.has(baseUrl)).toBe(false);
+  });
+
+  it("keeps the session when the OAuth server reports a temporary error", async () => {
+    store.set(baseUrl, expired);
+    vi.mocked(refreshCredentials).mockRejectedValueOnce(
+      new OAuthError("try later", "temporarily_unavailable"),
+    );
+    const { getAccessToken } = await import("../utils/auth.js");
+
+    await expect(getAccessToken()).rejects.toThrow("try later");
+    expect(store.get(baseUrl)).toEqual(expired);
+  });
+
+  it("uses a session another process renewed instead of clearing it", async () => {
+    store.set(baseUrl, expired);
+    onDisk = {
+      ...fresh,
+      accessToken: "from-other-process",
+      refreshToken: "r2",
+    };
+    vi.mocked(refreshCredentials).mockRejectedValueOnce(
+      new OAuthError("reused", "invalid_grant"),
+    );
+    const { getAccessToken } = await import("../utils/auth.js");
+
+    await expect(getAccessToken()).resolves.toBe("from-other-process");
+    expect(store.get(baseUrl)).toEqual(onDisk);
+  });
+
+  it("doesn't use or renew a login for a different API", async () => {
+    store.set(baseUrl, { ...expired, apiUrl: "https://other.example.com/api" });
+    const { getAccessToken } = await import("../utils/auth.js");
+
+    await expect(getAccessToken()).rejects.toThrow("reflag login --force");
+    expect(refreshCredentials).not.toHaveBeenCalled();
   });
 
   it("keeps the session when the refresh fails for a transient reason", async () => {

@@ -175,7 +175,13 @@ export const getFlagAction = async (
   const app = await requireApp(tag);
 
   const result = await step(tag, "Loading flag...", async () => {
-    const environment = resolveEnvironment(app, env);
+    // Only safe fields: the SDK environment also carries its secret key.
+    const selected = resolveEnvironment(app, env);
+    const environment = {
+      id: selected.id,
+      name: selected.name,
+      isProduction: selected.isProduction,
+    };
     const flag = await getFlag(app.id, flagKey);
     if (flag.flagType !== "boolean") {
       return { flag, environment, targeting: undefined, environments: [] };
