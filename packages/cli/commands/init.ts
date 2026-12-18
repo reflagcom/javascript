@@ -14,6 +14,7 @@ import {
   legacyAppIdOption,
   overwriteOption,
 } from "../utils/options.js";
+import { startSpinner } from "../utils/output.js";
 
 type InitArgs = {
   appId?: string;
@@ -36,7 +37,8 @@ export const initAction = async ({
     }
 
     console.log("\nWelcome to ◪ Reflag!\n");
-    spinner = ora("Loading organizations and apps...").start();
+    // May sign in, so use a spinner that pauses for the login prompt.
+    spinner = startSpinner("Loading organizations and apps...");
     let appId = requestedAppId;
     if (appId !== undefined) {
       await getApp(appId);

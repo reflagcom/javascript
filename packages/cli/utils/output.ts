@@ -36,11 +36,18 @@ export function info(message: string) {
   console.error(message);
 }
 
-/**
- * Run a step with a spinner (on stderr, hidden in `--json` mode) and exit
- * with a tagged error on failure.
- */
 let activeSpinner: Ora | undefined;
+
+/**
+ * Start a spinner (on stderr, hidden in `--json` mode) that `withoutSpinner`
+ * pauses while signing in. Use this instead of calling `ora` directly
+ * around anything that may need a login.
+ */
+export function startSpinner(text: string): Ora {
+  const spinner = ora({ text, isSilent: jsonOutput }).start();
+  activeSpinner = spinner;
+  return spinner;
+}
 
 /**
  * Run `fn` with any running spinner stopped, so an interactive prompt (such
@@ -56,14 +63,16 @@ export async function withoutSpinner<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * Run a step with a spinner and exit with a tagged error on failure.
+ */
 export async function step<T>(
   tag: string,
   text: string,
   fn: () => Promise<T>,
   done?: string | ((result: T) => string),
 ): Promise<T> {
-  const spinner = ora({ text, isSilent: jsonOutput }).start();
-  activeSpinner = spinner;
+  const spinner = startSpinner(text);
   try {
     const result = await fn();
     const message = typeof done === "function" ? done(result) : done;
