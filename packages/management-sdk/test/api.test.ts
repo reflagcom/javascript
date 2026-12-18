@@ -13,14 +13,14 @@ it("sends stage and targeting in a single flag PATCH without requiring a version
 
   const result = await api.updateFlag({
     appId: "app-123",
-    flagId: "key:new-checkout",
+    flagId: "flag-1",
     stageId: "st44aj9qbq681a",
     targeting: { envId: "production", mode: "everyone" },
   });
 
   expect(fetchApi).toHaveBeenCalledTimes(1);
   expect(fetchApi).toHaveBeenCalledWith(
-    "https://example.test/apps/app-123/flags/key%3Anew-checkout",
+    "https://example.test/apps/app-123/flags/flag-1",
     expect.objectContaining({ method: "PATCH" }),
   );
   expect(JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body))).toEqual({
