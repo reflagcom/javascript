@@ -44,6 +44,8 @@ models/StageHeader.ts
 models/UpdateEntityFlagsBody.ts
 models/UpdateEntityFlagsResponse.ts
 models/UpdateFlagRequest.ts
+models/UpdateFlagTargetingMode200Response.ts
+models/UpdateFlagTargetingModeRequest.ts
 models/UpsertCompany200Response.ts
 models/UpsertCompanyRequest.ts
 models/UpsertUser200Response.ts

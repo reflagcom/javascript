@@ -945,6 +945,182 @@
             }
           }
         }
+      },
+      "patch": {
+        "summary": "Set a Boolean flag's targeting mode in one environment",
+        "operationId": "updateFlagTargetingMode",
+        "description": "Use `everyone` to enable the flag for everyone or `none` to disable it for everyone. Neither mode deletes saved targets or rules. This operation cannot set `some`, edit rules, change the flag's stage or opt-ins, or change other environments.\n\nRequires `write:flag:targeting` on the app or equivalent member permissions, including production targeting permission for production environments. Archived and multivariate flags cannot be updated here.\n\nGET this path first (requires `read`), then send its `version` as `expectedVersion`. A mode change creates a targeting history entry. If the version matches and the mode is already set, `updated` is false and no version is created. The returned `flagStateVersion` identifies the environment configuration, not SDK propagation.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appId",
+            "schema": {
+              "$ref": "#/components/schemas/appId"
+            },
+            "required": true,
+            "description": "App identifier"
+          },
+          {
+            "in": "path",
+            "name": "flagKey",
+            "schema": {
+              "$ref": "#/components/schemas/flagKey"
+            },
+            "required": true,
+            "description": "Unique flag key"
+          },
+          {
+            "in": "path",
+            "name": "envId",
+            "schema": {
+              "$ref": "#/components/schemas/envId"
+            },
+            "required": true,
+            "description": "Environment identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetingMode": {
+                    "type": "string",
+                    "enum": [
+                      "everyone",
+                      "none"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The version from GET on this path. Use 0 if no targeting version has been saved. This is not the environment flagStateVersion."
+                  },
+                  "changeDescription": {
+                    "description": "Reason for the change, recorded in targeting history.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  }
+                },
+                "required": [
+                  "targetingMode",
+                  "expectedVersion"
+                ],
+                "additionalProperties": false
+              },
+              "examples": {
+                "enable": {
+                  "value": {
+                    "targetingMode": "everyone",
+                    "expectedVersion": 3
+                  }
+                },
+                "disable": {
+                  "value": {
+                    "targetingMode": "none",
+                    "expectedVersion": 4,
+                    "changeDescription": "Pause rollout"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resulting targeting mode and versions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "flagKey": {
+                      "$ref": "#/components/schemas/flagKey"
+                    },
+                    "targetingMode": {
+                      "type": "string",
+                      "enum": [
+                        "everyone",
+                        "none"
+                      ]
+                    },
+                    "version": {
+                      "$ref": "#/components/schemas/flagVersion"
+                    },
+                    "flagStateVersion": {
+                      "$ref": "#/components/schemas/flagStateVersion"
+                    },
+                    "updated": {
+                      "type": "boolean",
+                      "description": "True if this request created a new targeting version."
+                    }
+                  },
+                  "required": [
+                    "flagKey",
+                    "targetingMode",
+                    "version",
+                    "flagStateVersion",
+                    "updated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Requested resource, or its parent, not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The targeting version does not match, even if the mode is already set. GET this path again and review the latest targeting before retrying.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/apps/{appId}/envs/{envId}/companies/{companyId}": {
