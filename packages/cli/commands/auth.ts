@@ -3,6 +3,7 @@ import { Command } from "commander";
 
 import { authStore } from "../stores/auth.js";
 import { configStore } from "../stores/config.js";
+import { LEGACY_AUTH_FILE } from "../utils/constants.js";
 import { handleError } from "../utils/errors.js";
 import {
   canRefresh,
@@ -70,6 +71,13 @@ export const logoutAction = async () => {
       info(
         chalk.yellow(
           "Couldn't confirm that the server revoked your session. It stays valid until it expires or you end it in Reflag.",
+        ),
+      );
+    }
+    if (await authStore.hasLegacyLogin(baseUrl)) {
+      info(
+        chalk.yellow(
+          `Reflag CLI 2.0 is still signed in through ${LEGACY_AUTH_FILE}. Run \`reflag logout\` with that version, or delete the file.`,
         ),
       );
     }

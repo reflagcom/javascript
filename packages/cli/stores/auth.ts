@@ -138,6 +138,17 @@ class AuthStore {
     }
   }
 
+  /** Whether CLI 2.0.x's file still holds a login for `baseUrl`. */
+  async hasLegacyLogin(baseUrl: string) {
+    try {
+      return parseAuthFile(await readFile(LEGACY_AUTH_FILE, "utf-8")).has(
+        baseUrl,
+      );
+    } catch {
+      return false;
+    }
+  }
+
   getToken(baseUrl: string) {
     return {
       token: this.apiKey || this.credentials.get(baseUrl)?.accessToken,

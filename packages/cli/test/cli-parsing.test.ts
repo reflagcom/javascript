@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { registerEntityCommandGroups } from "../commands/entities.js";
 import { registerFlagCommands } from "../commands/flags.js";
-import { updateFlag, upsertEntity } from "../services/flags.js";
+import { deleteEntity, updateFlag, upsertEntity } from "../services/flags.js";
 import {
   apiKeyOption,
   baseUrlOption,
@@ -14,6 +14,7 @@ vi.mock("../services/flags.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/flags.js")>()),
   updateFlag: vi.fn(),
   upsertEntity: vi.fn(),
+  deleteEntity: vi.fn(),
 }));
 vi.mock("../services/apps.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../services/apps.js")>()),
@@ -111,4 +112,13 @@ it("doesn't echo a swallowed secret", async () => {
   ).rejects.toThrow(CommanderError);
   expect(errors.join("")).toContain("--base-url");
   expect(errors.join("")).not.toContain("secret-key");
+});
+
+it("refuses an empty --api-key instead of using the personal login", async () => {
+  for (const args of [["--api-key", ""], ["--api-key=  "]]) {
+    await expect(
+      run(...args, "users", "delete", "alice", "--yes"),
+    ).rejects.toThrow("The API key is empty");
+  }
+  expect(deleteEntity).not.toHaveBeenCalled();
 });

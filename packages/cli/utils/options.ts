@@ -1,4 +1,4 @@
-import { Argument, Command, Option } from "commander";
+import { Argument, Command, InvalidArgumentError, Option } from "commander";
 
 import { SupportedEditors } from "../services/mcp.js";
 import { CONFIG_FILE_NAME, TYPE_FORMATS } from "./constants.js";
@@ -18,7 +18,12 @@ export const apiUrlOption = new Option(
 export const apiKeyOption = new Option(
   "--api-key <key>",
   `Reflag API key. Can be used in CI/CD pipelines where logging in is not possible.`,
-);
+).argParser((value) => {
+  // An unset variable in `--api-key "$KEY"` must not fall back to the
+  // personal login. The message doesn't echo the value.
+  if (!value.trim()) throw new InvalidArgumentError("The API key is empty.");
+  return value;
+});
 
 export const appIdOption = new Option(
   "-a, --app-id <appId>",
