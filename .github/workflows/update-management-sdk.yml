@@ -1,0 +1,59 @@
+name: Update Management SDK
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays at 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: ${{ github.workflow }}
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HUSKY: "0" # Commit the generator output without pre-commit formatting.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: corepack enable
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: yarn install --immutable
+      - name: Download the OpenAPI spec and regenerate the client
+        run: |
+          yarn workspace @reflag/management-sdk update-spec
+          yarn workspace @reflag/management-sdk generate
+      - name: Open or update a pull request if the spec or client changed
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          # Use the release bot so the pull request triggers Package CI.
+          token: ${{ secrets.CHANGESETS_BOT_TOKEN }}
+          branch: automation/update-management-sdk
+          delete-branch: true
+          add-paths: |
+            packages/management-sdk/openapi.json
+            packages/management-sdk/src/generated
+          commit-message: "chore(management-sdk): refresh the OpenAPI spec and generated client"
+          title: "Update the Management SDK from the latest OpenAPI spec"
+          body: |
+            Refreshes the pinned [Management API spec](https://app.reflag.com/openapi.json)
+            and regenerates the TypeScript client so it matches the published API.
+
+            The workflow ran `yarn workspace @reflag/management-sdk update-spec` and
+            `yarn workspace @reflag/management-sdk generate`. Package CI checks that
+            rebuilding from the committed spec reproduces the client and runs the tests.
+
+            Before merging, review changes to public types and methods for compatibility
+            and add a changeset for `@reflag/management-sdk` if a release is needed.
