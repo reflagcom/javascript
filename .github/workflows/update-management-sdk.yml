@@ -16,12 +16,14 @@ jobs:
     timeout-minutes: 15
     env:
       HUSKY: "0" # Commit the generator output without pre-commit formatting.
+      UPDATE_BRANCH: automation/update-management-sdk
     steps:
       - uses: actions/checkout@v4
         with:
           # Manual runs should also compare against the default branch.
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
+          fetch-depth: 0 # Inspect commits unique to the update branch.
       - run: corepack enable
       - uses: actions/setup-node@v6
         with:
@@ -36,12 +38,32 @@ jobs:
         run: |
           yarn workspace @reflag/management-sdk update-spec
           yarn workspace @reflag/management-sdk generate
+      - name: Protect manual changes on the update branch
+        id: guard
+        shell: bash
+        run: |
+          # create-pull-request rebuilds its branch from the default branch.
+          # Only replace an untouched automation commit, never a reviewer's work.
+          remote=$(git ls-remote --heads origin "refs/heads/$UPDATE_BRANCH" | cut -f1)
+          if [[ -n "$remote" ]]; then
+            if ! git cat-file -e "$remote^{commit}" 2>/dev/null; then
+              echo "::notice::Skipping refresh: $UPDATE_BRANCH changed during generation."
+              exit 0
+            fi
+            committers=$(git log --format=%ce "HEAD..$remote")
+            if [[ -n "$committers" && "$committers" != '41898282+github-actions[bot]@users.noreply.github.com' ]]; then
+              echo "::notice::Skipping refresh: $UPDATE_BRANCH contains other commits. Finish the review and delete the branch before the next refresh."
+              exit 0
+            fi
+          fi
+          echo "refresh=true" >> "$GITHUB_OUTPUT"
       - name: Open or update a pull request if the spec or client changed
+        if: steps.guard.outputs.refresh == 'true'
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           # Use the release bot so the pull request triggers Package CI.
           token: ${{ secrets.CHANGESETS_BOT_TOKEN }}
-          branch: automation/update-management-sdk
+          branch: ${{ env.UPDATE_BRANCH }}
           delete-branch: true
           add-paths: |
             packages/management-sdk/openapi.json
