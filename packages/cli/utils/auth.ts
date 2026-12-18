@@ -9,10 +9,12 @@ import { ResponseError } from "./errors.js";
 import {
   canRefresh,
   isExpiring,
+  isHeadlessSession,
   isSessionRejected,
   loginWithBrowser,
   refreshCredentials,
 } from "./oauth.js";
+import { withoutSpinner } from "./output.js";
 
 type ParamType = string | number | boolean | Date;
 
@@ -30,6 +32,20 @@ function canPromptLogin() {
   return !!process.stdin.isTTY && !process.env.CI;
 }
 
+/**
+ * Sign in interactively. In SSH sessions and without a display, or with
+ * `paste`, the CLI prints the sign-in URL and accepts the redirect address
+ * pasted back, since the browser can't reach its localhost callback.
+ */
+export function signIn(
+  baseUrl: string,
+  apiUrl: string,
+  { paste = isHeadlessSession() }: { paste?: boolean } = {},
+) {
+  // A command's spinner would otherwise swallow the pasted address.
+  return withoutSpinner(() => loginWithBrowser(baseUrl, apiUrl, { paste }));
+}
+
 let pendingToken: Promise<string> | undefined;
 
 /**
@@ -37,7 +53,7 @@ let pendingToken: Promise<string> | undefined;
  * 1. an explicit API key,
  * 2. the stored access token while it is not about to expire,
  * 3. a token obtained with the stored refresh token,
- * 4. a fresh browser sign-in (interactive terminals only).
+ * 4. a fresh sign-in (interactive terminals only; see `signIn`).
  *
  * `forceRefresh` skips step 2, for use after the API rejected the token.
  * Concurrent callers share one refresh/sign-in.
@@ -135,7 +151,7 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
   if (stored) await authStore.setCredentials(baseUrl, null);
   if (!canPromptLogin()) throw new NotLoggedInError();
 
-  const credentials = await loginWithBrowser(baseUrl, apiUrl);
+  const credentials = await signIn(baseUrl, apiUrl);
   await authStore.setCredentials(baseUrl, credentials);
   return credentials.accessToken;
 }
