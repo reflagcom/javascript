@@ -3,21 +3,28 @@ import { Command } from "commander";
 
 import { authStore } from "../stores/auth.js";
 import { configStore } from "../stores/config.js";
+import { signIn } from "../utils/auth.js";
 import { LEGACY_AUTH_FILE } from "../utils/constants.js";
 import { handleError } from "../utils/errors.js";
 import {
   canRefresh,
   isExpiring,
-  loginWithBrowser,
+  isHeadlessSession,
   revokeCredentials,
 } from "../utils/oauth.js";
 import { info } from "../utils/output.js";
 
-export const loginAction = async ({ force }: { force?: boolean } = {}) => {
+export const loginAction = async ({
+  force,
+  browser = true,
+}: { force?: boolean; browser?: boolean } = {}) => {
   const { baseUrl, apiUrl } = configStore.getConfig();
 
   if (authStore.isUsingApiKey()) {
-    handleError("Login is not allowed when an API key was supplied.", "Login");
+    handleError(
+      "Login is not allowed while an API key is in use (--api-key or the REFLAG_API_KEY environment variable). Unset it to log in, e.g. `REFLAG_API_KEY= reflag login`.",
+      "Login",
+    );
   }
 
   const stored = authStore.getCredentials(baseUrl);
@@ -31,7 +38,9 @@ export const loginAction = async ({ force }: { force?: boolean } = {}) => {
   }
 
   try {
-    const credentials = await loginWithBrowser(baseUrl, apiUrl);
+    const credentials = await signIn(baseUrl, apiUrl, {
+      paste: !browser || isHeadlessSession(),
+    });
     await authStore.setCredentials(baseUrl, credentials);
 
     info(`Logged in to ${chalk.cyan(baseUrl)} successfully!`);
@@ -52,7 +61,7 @@ export const logoutAction = async () => {
 
   if (authStore.isUsingApiKey()) {
     handleError(
-      "Logout is not allowed when an API key was supplied.",
+      "Logout is not allowed while an API key is in use (--api-key or the REFLAG_API_KEY environment variable). Unset it to log out, e.g. `REFLAG_API_KEY= reflag logout`.",
       "Logout",
     );
   }
@@ -91,6 +100,10 @@ export function registerAuthCommands(cli: Command) {
     .command("login")
     .description("Log in to Reflag in your browser.")
     .option("--force", "Sign in again even if already logged in.")
+    .option(
+      "--no-browser",
+      "Don't open a browser: print the sign-in URL and paste back the address you're redirected to. Automatic over SSH and without a display.",
+    )
     .action(loginAction);
 
   cli
