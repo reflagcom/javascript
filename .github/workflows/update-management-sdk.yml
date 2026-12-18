@@ -1,0 +1,91 @@
+name: Update Management SDK
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays at 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: ${{ github.workflow }}
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HUSKY: "0" # Commit the generator output without pre-commit formatting.
+      UPDATE_BRANCH: automation/update-management-sdk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Manual runs should also compare against the default branch.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 0 # Inspect commits unique to the update branch.
+      - run: corepack enable
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: yarn install --immutable
+      - name: Download the OpenAPI spec and regenerate the client
+        run: |
+          yarn workspace @reflag/management-sdk update-spec
+          yarn workspace @reflag/management-sdk generate
+      - name: Open or update a pull request if the spec or client changed
+        shell: bash
+        env:
+          # Use the release bot so the pull request triggers Package CI.
+          GH_TOKEN: ${{ secrets.CHANGESETS_BOT_TOKEN }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_BODY: |
+            Refreshes the pinned [Management API spec](https://app.reflag.com/openapi.json)
+            and regenerates the TypeScript client so it matches the published API.
+
+            The workflow ran `yarn workspace @reflag/management-sdk update-spec` and
+            `yarn workspace @reflag/management-sdk generate`. Package CI checks that
+            rebuilding from the committed spec reproduces the client and runs the tests.
+
+            Before merging, review changes to public types and methods for compatibility
+            and add a changeset for `@reflag/management-sdk` if a release is needed.
+        run: |
+          bot='41898282+github-actions[bot]@users.noreply.github.com'
+          message='chore(management-sdk): refresh the OpenAPI spec and generated client'
+          ref="refs/heads/$UPDATE_BRANCH"
+          expected=$(git rev-parse --verify -q "refs/remotes/origin/$UPDATE_BRANCH" || true)
+          if [[ -n "$expected" ]]; then
+            commits=$(git log --format='%ce %s' "HEAD..$expected")
+            if [[ -n "$commits" && "$commits" != "$bot $message" ]]; then
+              echo "::notice::Skipping refresh: $UPDATE_BRANCH contains other commits. Finish reviewing it before the next refresh."
+              exit 0
+            fi
+          fi
+
+          # Bind updates and deletions to the exact commit we inspected. An
+          # empty expected SHA means the branch must still be absent.
+          push_update() {
+            git -c 'credential.helper=!gh auth git-credential' push \
+              --force-with-lease="$ref:$expected" origin "$1:$ref"
+          }
+
+          paths=(packages/management-sdk/openapi.json packages/management-sdk/src/generated)
+          git add -- "${paths[@]}"
+          if git diff --cached --quiet -- "${paths[@]}"; then
+            if [[ -n "$expected" ]]; then push_update ""; fi
+            exit 0
+          fi
+          if [[ -z "$expected" ]] || ! git diff --cached --quiet "$expected" -- "${paths[@]}"; then
+            git -c user.name='github-actions[bot]' -c user.email="$bot" commit -m "$message" -- "${paths[@]}"
+            push_update HEAD
+          fi
+          pr=$(gh pr list --base "$BASE_BRANCH" --head "$UPDATE_BRANCH" --json number --jq '.[0].number // empty')
+          if [[ -z "$pr" ]]; then
+            gh pr create --base "$BASE_BRANCH" --head "$UPDATE_BRANCH" \
+              --title 'Update the Management SDK from the latest OpenAPI spec' --body "$PR_BODY"
+          fi
