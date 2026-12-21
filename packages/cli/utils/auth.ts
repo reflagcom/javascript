@@ -150,6 +150,9 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
       if (!current || current.clientId !== attempted.clientId) {
         throw new LoginChangedError();
       }
+      // Client IDs are per OAuth server: the same ID doesn't make a session
+      // saved meanwhile valid for this project's API.
+      assertSameApi(current, baseUrl, apiUrl);
       // Another process renewed the same login meanwhile: keep its session.
       // The token just issued to this command is valid too.
       return isExpiring(current) ? refreshed.accessToken : current.accessToken;

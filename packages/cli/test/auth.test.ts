@@ -298,6 +298,24 @@ describe("getAccessToken", () => {
     expect(store.get(baseUrl)).toEqual(other);
   });
 
+  it("doesn't use a session saved meanwhile for a different API", async () => {
+    store.set(baseUrl, expired);
+    onDisk = {
+      ...fresh,
+      accessToken: "other-api",
+      refreshToken: "r2",
+      apiUrl: "https://proxy.example.net/api",
+    };
+    vi.mocked(refreshCredentials).mockResolvedValueOnce({
+      ...fresh,
+      accessToken: "this-process",
+      refreshToken: "r3",
+    });
+    const { getAccessToken } = await import("../utils/auth.js");
+
+    await expect(getAccessToken()).rejects.toThrow("reflag login --force");
+  });
+
   it("doesn't clear a rejected session that was replaced meanwhile", async () => {
     store.set(baseUrl, expired);
     vi.mocked(refreshCredentials).mockRejectedValueOnce(

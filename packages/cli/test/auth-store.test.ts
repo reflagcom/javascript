@@ -1,4 +1,5 @@
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -37,6 +38,11 @@ const newStore = async (options = {}) => {
   });
   await store.initialize();
   return store;
+};
+
+const age = async (path: string, ms: number) => {
+  const then = new Date(Date.now() - ms);
+  await utimes(path, then, then);
 };
 
 const readStored = async () => parseAuthFile(await readFile(file, "utf-8"));
@@ -127,17 +133,105 @@ describe("AuthStore", () => {
     expect(a.getCredentials("https://a.example")).toBeUndefined();
   });
 
-  it("recovers a lock left behind long ago", async () => {
+  it("recovers an old lock whose owner never wrote its pid", async () => {
     const lock = `${file}.lock`;
-    await writeFile(lock, String(process.pid));
-    const old = new Date(Date.now() - 60_000);
-    await utimes(lock, old, old);
+    await writeFile(lock, "");
+    await age(lock, 60_000);
     const store = await newStore({ staleLockMs: 10_000, lockTimeoutMs: 1000 });
 
     await store.setCredentials("https://a.example", session("a"));
 
     expect((await readStored()).has("https://a.example")).toBe(true);
     expect(await readdir(dir)).toEqual(["credentials.json"]);
+  });
+
+  it("doesn't take an old lock from a process that still runs", async () => {
+    const lock = `${file}.lock`;
+    await writeFile(lock, String(process.pid));
+    await age(lock, 60_000);
+    const store = await newStore({ staleLockMs: 10_000, lockTimeoutMs: 100 });
+
+    await expect(
+      store.setCredentials("https://a.example", session("a")),
+    ).rejects.toBeInstanceOf(LockTimeoutError);
+    await expect(readFile(lock, "utf-8")).resolves.toBe(String(process.pid));
+  });
+
+  it("recovers a lock abandoned far longer than any write takes", async () => {
+    const lock = `${file}.lock`;
+    await writeFile(lock, String(process.pid));
+    await age(lock, 60 * 60_000);
+    const store = await newStore({ lockTimeoutMs: 1000 });
+
+    await store.setCredentials("https://a.example", session("a"));
+
+    expect((await readStored()).has("https://a.example")).toBe(true);
+  });
+
+  it("serializes writers that recover the same dead lock", async () => {
+    for (let round = 0; round < 10; round++) {
+      await rm(file, { force: true });
+      await writeFile(`${file}.lock`, "2147483646");
+      const stores = await Promise.all(
+        Array.from({ length: 6 }, () => newStore({ lockTimeoutMs: 5000 })),
+      );
+      await Promise.all(
+        stores.map((store, i) =>
+          store.setCredentials(`https://${i}.example`, session(`${i}`)),
+        ),
+      );
+      expect((await readStored()).size).toBe(6);
+      expect(await readdir(dir)).toEqual(["credentials.json"]);
+    }
+  });
+
+  it("waits while another waiter reclaims a lock", async () => {
+    await writeFile(`${file}.lock`, "2147483646");
+    await writeFile(`${file}.lock.reclaim`, String(process.pid));
+    const store = await newStore({ lockTimeoutMs: 100 });
+
+    await expect(
+      store.setCredentials("https://a.example", session("a")),
+    ).rejects.toBeInstanceOf(LockTimeoutError);
+  });
+
+  it("recovers from a crash while reclaiming a lock", async () => {
+    await writeFile(`${file}.lock`, "2147483646");
+    await writeFile(`${file}.lock.reclaim`, "2147483646");
+    await age(`${file}.lock.reclaim`, 60_000);
+    const store = await newStore({ lockTimeoutMs: 1000 });
+
+    await store.setCredentials("https://a.example", session("a"));
+
+    expect(await readdir(dir)).toEqual(["credentials.json"]);
+  });
+
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
+    "doesn't drop saved sessions when the file can't be read",
+    async () => {
+      const store = await newStore();
+      await store.setCredentials("https://a.example", session("a"));
+      await chmod(file, 0o000);
+
+      try {
+        await expect(
+          store.setCredentials("https://b.example", session("b")),
+        ).rejects.toThrow();
+      } finally {
+        await chmod(file, 0o600);
+      }
+      expect([...(await readStored()).keys()]).toEqual(["https://a.example"]);
+      expect(await readdir(dir)).toEqual(["credentials.json"]);
+    },
+  );
+
+  it("replaces a corrupt file, so signing in repairs it", async () => {
+    await writeFile(file, "{ not json");
+    const store = await newStore();
+
+    await store.setCredentials("https://a.example", session("a"));
+
+    expect([...(await readStored()).keys()]).toEqual(["https://a.example"]);
   });
 
   it("recovers a lock whose process has exited", async () => {
