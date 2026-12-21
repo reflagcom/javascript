@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  authStore,
   parseAuthFile,
   serializeAuthFile,
   type StoredCredentials,
@@ -240,8 +241,22 @@ describe("getAccessToken", () => {
     );
     const { getAccessToken } = await import("../utils/auth.js");
 
-    await expect(getAccessToken()).rejects.toThrow("logged in again");
+    await expect(getAccessToken()).rejects.toThrow("logged in or out");
     expect(store.get(baseUrl)).toEqual(onDisk);
+  });
+
+  it("doesn't save a refresh over a login made meanwhile", async () => {
+    store.set(baseUrl, expired);
+    onDisk = { ...fresh, accessToken: "new-account", clientId: "other" };
+    vi.mocked(refreshCredentials).mockResolvedValueOnce({
+      ...fresh,
+      accessToken: "old-account",
+    });
+    const { getAccessToken } = await import("../utils/auth.js");
+
+    await expect(getAccessToken()).rejects.toThrow("logged in or out");
+    expect(store.get(baseUrl)).toEqual(onDisk);
+    expect(authStore.setCredentials).not.toHaveBeenCalled();
   });
 
   it("uses a non-refreshable token until it actually expires", async () => {

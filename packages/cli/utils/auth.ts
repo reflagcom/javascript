@@ -83,6 +83,14 @@ function assertSameApi(
   }
 }
 
+class LoginChangedError extends Error {
+  constructor() {
+    super(
+      "You logged in or out while this command ran. Run it again to use the current login.",
+    );
+  }
+}
+
 async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
   const { baseUrl, apiUrl } = configStore.getConfig();
   let stored = authStore.getCredentials(baseUrl);
@@ -102,6 +110,11 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
     const attempted: StoredCredentials = stored;
     try {
       const refreshed = await refreshCredentials(attempted);
+      // A long-paused command must not save its old session over a login or
+      // logout done meanwhile in another terminal.
+      const current = await authStore.reload(baseUrl);
+      if (current?.clientId !== attempted.clientId)
+        throw new LoginChangedError();
       await authStore.setCredentials(baseUrl, refreshed);
       return refreshed.accessToken;
     } catch (error) {
@@ -116,9 +129,7 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
       // Rotation keeps the OAuth client; a new sign-in registers a new one.
       // Never let a paused command continue as whoever logged in meanwhile.
       if (current.clientId !== attempted.clientId) {
-        throw new Error(
-          "You logged in again while this command ran. Run it again to use the new login.",
-        );
+        throw new LoginChangedError();
       }
       if (!isExpiring(current)) return current.accessToken;
       stored = current;
