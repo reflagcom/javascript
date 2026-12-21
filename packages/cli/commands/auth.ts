@@ -3,7 +3,11 @@ import { Command } from "commander";
 
 import { authStore } from "../stores/auth.js";
 import { configStore } from "../stores/config.js";
-import { signIn } from "../utils/auth.js";
+import {
+  canPromptLogin,
+  LoginNeedsTerminalError,
+  signIn,
+} from "../utils/auth.js";
 import { LEGACY_AUTH_FILE } from "../utils/constants.js";
 import { handleError } from "../utils/errors.js";
 import {
@@ -35,6 +39,12 @@ export const loginAction = async ({
       `Already logged in to ${chalk.cyan(baseUrl)}. Use --force to sign in again.`,
     );
     return;
+  }
+
+  // Without a terminal (or in CI) nobody can complete the sign-in or paste
+  // the redirect address, so fail now instead of waiting for a timeout.
+  if (!canPromptLogin()) {
+    handleError(new LoginNeedsTerminalError(), "Login");
   }
 
   try {

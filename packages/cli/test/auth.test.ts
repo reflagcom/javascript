@@ -434,3 +434,81 @@ describe("revokeCredentials", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("loginAction", () => {
+  let errors: string[];
+
+  beforeEach(() => {
+    errors = [];
+    vi.spyOn(console, "error").mockImplementation((...args) => {
+      errors.push(args.join(" "));
+    });
+    vi.spyOn(process, "exit").mockImplementation((code) => {
+      throw new Error(`exit ${code}`);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const loginCases = [
+    ["without a terminal", false, ""],
+    ["in CI", true, "true"],
+  ] as const;
+
+  describe.each(loginCases)("%s", (_case, tty, ci) => {
+    beforeEach(() => {
+      process.stdin.isTTY = tty;
+      vi.stubEnv("CI", ci);
+    });
+
+    it.each([
+      ["login", {}, undefined],
+      ["login --force", { force: true }, fresh],
+      ["login --no-browser", { browser: false }, undefined],
+    ] as const)(
+      "%s fails before starting a sign-in",
+      async (_, options, stored) => {
+        if (stored) store.set(baseUrl, stored);
+        const { loginAction } = await import("../commands/auth.js");
+        const { loginWithBrowser } = await import("../utils/oauth.js");
+
+        await expect(loginAction(options)).rejects.toThrow("exit 1");
+        expect(loginWithBrowser).not.toHaveBeenCalled();
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(errors.join("\n")).toContain("needs an interactive terminal");
+        expect(errors.join("\n")).toContain("REFLAG_API_KEY");
+        expect(store.get(baseUrl)).toEqual(stored);
+      },
+    );
+
+    it("still reports an existing login", async () => {
+      store.set(baseUrl, fresh);
+      const { loginAction } = await import("../commands/auth.js");
+      const { loginWithBrowser } = await import("../utils/oauth.js");
+
+      await expect(loginAction()).resolves.toBeUndefined();
+      expect(loginWithBrowser).not.toHaveBeenCalled();
+      expect(errors.join("\n")).toContain("Already logged in");
+    });
+  });
+
+  it.each([
+    ["login", {}],
+    ["login --force", { force: true }],
+  ] as const)(
+    "%s signs in from an interactive terminal",
+    async (_, options) => {
+      process.stdin.isTTY = true;
+      if ("force" in options) store.set(baseUrl, expired);
+      const { loginAction } = await import("../commands/auth.js");
+      const { loginWithBrowser } = await import("../utils/oauth.js");
+      vi.mocked(loginWithBrowser).mockResolvedValueOnce(fresh);
+
+      await expect(loginAction(options)).resolves.toBeUndefined();
+      expect(loginWithBrowser).toHaveBeenCalledOnce();
+      expect(store.get(baseUrl)).toEqual(fresh);
+    },
+  );
+});
