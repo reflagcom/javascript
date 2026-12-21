@@ -368,6 +368,7 @@ describe("OAuth token handling", () => {
       clientId: "c",
       tokenEndpoint: "t",
       revocationEndpoint: undefined,
+      issuer: undefined,
     });
   });
 
@@ -407,6 +408,62 @@ describe("OAuth token handling", () => {
     await expect(realRefresh(fresh)).rejects.toMatchObject({
       code: "invalid_grant",
     });
+  });
+});
+
+describe("stored authorization server", () => {
+  const signedIn: StoredCredentials = {
+    ...fresh,
+    issuer: "https://auth.example.com",
+    revocationEndpoint: "https://auth.example.com/oauth/revoke",
+  };
+
+  async function realRefresh(credentials: StoredCredentials) {
+    const actual =
+      await vi.importActual<typeof import("../utils/oauth.js")>(
+        "../utils/oauth.js",
+      );
+    return actual.refreshCredentials(credentials);
+  }
+
+  it("refreshes and keeps the issuer the user signed in with", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ access_token: "renewed", expires_in: 3600 }),
+    );
+    await expect(realRefresh(signedIn)).resolves.toMatchObject({
+      accessToken: "renewed",
+      issuer: "https://auth.example.com",
+    });
+  });
+
+  it("doesn't send the refresh token outside the stored issuer", async () => {
+    await expect(
+      realRefresh({
+        ...signedIn,
+        tokenEndpoint: "https://evil.example.com/oauth/token",
+      }),
+    ).rejects.toThrow("is not on its issuer https://auth.example.com");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("doesn't revoke at an endpoint outside the stored issuer", async () => {
+    await expect(
+      revokeCredentials({
+        ...signedIn,
+        revocationEndpoint: "https://evil.example.com/oauth/revoke",
+      }),
+    ).resolves.toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("requires matching endpoints for sessions saved without an issuer", async () => {
+    const legacy: StoredCredentials = {
+      ...fresh,
+      revocationEndpoint: "https://evil.example.com/oauth/revoke",
+    };
+    await expect(realRefresh(legacy)).rejects.toThrow("revocation endpoint");
+    await expect(revokeCredentials(legacy)).resolves.toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

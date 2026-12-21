@@ -18,6 +18,11 @@ export const SCHEMA_URL = `https://unpkg.com/@reflag/cli@latest/schema.json`;
 
 export const DEFAULT_BASE_URL = "https://app.reflag.com";
 export const DEFAULT_API_URL = `${DEFAULT_BASE_URL}/api`;
+/**
+ * Authorization server that the default Reflag API advertises. Signing in
+ * anywhere else needs the user's confirmation.
+ */
+export const DEFAULT_OAUTH_ISSUER = "https://clerk.reflag.com";
 export const DEFAULT_TYPES_OUTPUT = join("gen", "flags.d.ts");
 export const TYPE_FORMATS = ["react", "node", "vue"] as const;
 export type TypeFormat = (typeof TYPE_FORMATS)[number];

@@ -16,6 +16,8 @@ const metadata = {
 };
 
 const fetchMock = vi.fn();
+/** Confirms signing in with the test authorization server. */
+const trust = async () => true;
 let printed: string[];
 
 /** The authorize URL the CLI printed for the user. */
@@ -39,15 +41,18 @@ function redirectAddress(params: Record<string, string> = {}) {
   return redirect.toString();
 }
 
-function mockServer(tokenResponse: Response = tokenOk()) {
+function mockServer(
+  tokenResponse: Response = tokenOk(),
+  served: Record<string, string> = metadata,
+) {
   fetchMock.mockImplementation(async (url: string) => {
     if (url.endsWith("/.well-known/oauth-authorization-server")) {
-      return Response.json(metadata);
+      return Response.json(served);
     }
-    if (url === metadata.registration_endpoint) {
+    if (url === served.registration_endpoint) {
       return Response.json({ client_id: "client-1" });
     }
-    if (url === metadata.token_endpoint) return tokenResponse;
+    if (url === served.token_endpoint) return tokenResponse;
     throw new Error(`unexpected fetch ${url}`);
   });
 }
@@ -85,6 +90,7 @@ describe("paste login", () => {
       "https://app",
       "https://app/api",
       {
+        confirmServer: trust,
         paste: true,
         promptForRedirect: async () => redirectAddress(),
       },
@@ -114,6 +120,7 @@ describe("paste login", () => {
 
     await expect(
       loginWithBrowser("https://app", "https://app/api", {
+        confirmServer: trust,
         paste: true,
         promptForRedirect: async () => redirectAddress({ state: "other" }),
       }),
@@ -126,6 +133,7 @@ describe("paste login", () => {
 
     await expect(
       loginWithBrowser("https://app", "https://app/api", {
+        confirmServer: trust,
         paste: true,
         promptForRedirect: async () =>
           redirectAddress({
@@ -141,6 +149,7 @@ describe("paste login", () => {
 
     await expect(
       loginWithBrowser("https://app", "https://app/api", {
+        confirmServer: trust,
         paste: true,
         promptForRedirect: async () => "not a url",
       }),
@@ -152,6 +161,7 @@ describe("paste login", () => {
     let promptSignal: AbortSignal | undefined;
 
     const login = loginWithBrowser("https://app", "https://app/api", {
+      confirmServer: trust,
       paste: true,
       promptForRedirect: (signal) => {
         promptSignal = signal;
@@ -181,6 +191,7 @@ describe("paste login", () => {
 
     await expect(
       loginWithBrowser("https://app", "https://app/api", {
+        confirmServer: trust,
         paste: true,
         promptForRedirect: async () => {
           throw new Error("User force closed the prompt");
@@ -194,6 +205,7 @@ describe("paste login", () => {
     const { ExitPromptError } = await import("@inquirer/core");
 
     const login = loginWithBrowser("https://app", "https://app/api", {
+      confirmServer: trust,
       paste: true,
       promptForRedirect: async () => {
         throw new ExitPromptError("User force closed the prompt");
@@ -206,6 +218,7 @@ describe("paste login", () => {
   it("stores the API URL with the session", async () => {
     mockServer();
     const login = loginWithBrowser("https://app", "https://app/api", {
+      confirmServer: trust,
       paste: true,
       promptForRedirect: async () => redirectAddress(),
     });
@@ -219,6 +232,7 @@ describe("browser login", () => {
     const promptForRedirect = vi.fn();
 
     const login = loginWithBrowser("https://app", "https://app/api", {
+      confirmServer: trust,
       promptForRedirect,
     });
     await vi.waitFor(() => expect(open).toHaveBeenCalled());
@@ -244,10 +258,178 @@ describe("browser login", () => {
     );
 
     await expect(
-      loginWithBrowser("https://app", "https://app/api", { paste: true }),
+      loginWithBrowser("https://app", "https://app/api", {
+        confirmServer: trust,
+        paste: true,
+      }),
     ).rejects.toThrow(
       "Could not register client with OAuth server: redirect_uris is required",
     );
+  });
+});
+
+describe("authorization server trust", () => {
+  const reflagMetadata = {
+    issuer: "https://clerk.reflag.com",
+    authorization_endpoint: "https://clerk.reflag.com/oauth/authorize",
+    token_endpoint: "https://clerk.reflag.com/oauth/token",
+    registration_endpoint: "https://clerk.reflag.com/oauth/register",
+    revocation_endpoint: "https://clerk.reflag.com/oauth/token/revoke",
+  };
+  const registrations = () =>
+    fetchMock.mock.calls.filter(([url]) => url.endsWith("/oauth/register"));
+
+  /** The redirect address for a login whose authorize URL is on `host`. */
+  function redirectFrom(host: string) {
+    const match = printed.join("\n").match(new RegExp(`${host}\\S+`));
+    if (!match) throw new Error("no authorize URL printed");
+    // eslint-disable-next-line no-control-regex
+    const authorize = new URL(match[0].replace(/\u001b\[\d+m/g, ""));
+    const redirect = new URL(authorize.searchParams.get("redirect_uri")!);
+    redirect.searchParams.set("code", "auth-code");
+    redirect.searchParams.set("state", authorize.searchParams.get("state")!);
+    return redirect.toString();
+  }
+
+  it("signs in with Reflag's own server without asking", async () => {
+    mockServer(tokenOk(), reflagMetadata);
+    const confirmServer = vi.fn();
+
+    const credentials = await loginWithBrowser(
+      "https://app.reflag.com",
+      "https://app.reflag.com/api",
+      {
+        paste: true,
+        confirmServer,
+        promptForRedirect: async () =>
+          redirectFrom("https://clerk\\.reflag\\.com"),
+      },
+    );
+
+    expect(confirmServer).not.toHaveBeenCalled();
+    expect(credentials).toMatchObject({
+      issuer: "https://clerk.reflag.com",
+      tokenEndpoint: reflagMetadata.token_endpoint,
+    });
+  });
+
+  it("asks before signing in with another server and records it", async () => {
+    mockServer();
+    const confirmServer = vi.fn(async () => true);
+
+    const credentials = await loginWithBrowser(
+      "https://app",
+      "https://app/api",
+      {
+        paste: true,
+        confirmServer,
+        promptForRedirect: async () => redirectAddress(),
+      },
+    );
+
+    expect(confirmServer).toHaveBeenCalledWith(
+      "https://auth.example.com",
+      "https://app/api",
+    );
+    expect(credentials.issuer).toBe("https://auth.example.com");
+  });
+
+  it("asks when a non-default API advertises Reflag's server", async () => {
+    mockServer(tokenOk(), reflagMetadata);
+    const confirmServer = vi.fn(async () => false);
+
+    await expect(
+      loginWithBrowser("https://app", "https://app/api", {
+        paste: true,
+        confirmServer,
+      }),
+    ).rejects.toThrow("https://clerk.reflag.com was not trusted");
+    expect(confirmServer).toHaveBeenCalled();
+    expect(registrations()).toHaveLength(0);
+  });
+
+  it("refuses another server without a terminal to confirm it", async () => {
+    mockServer();
+    const isTTY = process.stdin.isTTY;
+    process.stdin.isTTY = false;
+    try {
+      await expect(
+        loginWithBrowser("https://app", "https://app/api", { paste: true }),
+      ).rejects.toThrow("needs your confirmation");
+    } finally {
+      process.stdin.isTTY = isTTY;
+    }
+    expect(registrations()).toHaveLength(0);
+  });
+
+  it("allows a local development server once confirmed", async () => {
+    const local = "http://localhost:3100";
+    mockServer(tokenOk(), {
+      issuer: local,
+      authorization_endpoint: `${local}/oauth/authorize`,
+      token_endpoint: `${local}/oauth/token`,
+      registration_endpoint: `${local}/oauth/register`,
+    });
+    const confirmServer = vi.fn(async () => true);
+
+    const credentials = await loginWithBrowser(local, `${local}/api`, {
+      paste: true,
+      confirmServer,
+      promptForRedirect: async () => redirectFrom("http://localhost:3100"),
+    });
+
+    expect(confirmServer).toHaveBeenCalledWith(local, `${local}/api`);
+    expect(credentials).toMatchObject({ issuer: local, accessToken: "access" });
+  });
+
+  it.each([
+    [
+      "revocation endpoint",
+      { revocation_endpoint: "https://evil.example.com/revoke" },
+    ],
+    ["token endpoint", { token_endpoint: "https://evil.example.com/token" }],
+    [
+      "authorization endpoint",
+      { authorization_endpoint: "https://evil.example.com/authorize" },
+    ],
+    [
+      "registration endpoint",
+      { registration_endpoint: "https://evil.example.com/register" },
+    ],
+  ])(
+    "refuses metadata with the %s off the issuer's origin",
+    async (name, override) => {
+      mockServer(tokenOk(), { ...metadata, ...override });
+      const confirmServer = vi.fn(async () => true);
+
+      await expect(
+        loginWithBrowser("https://app", "https://app/api", {
+          paste: true,
+          confirmServer,
+        }),
+      ).rejects.toThrow(
+        `${name} (https://evil.example.com) is not on its issuer`,
+      );
+      expect(confirmServer).not.toHaveBeenCalled();
+      expect(registrations()).toHaveLength(0);
+    },
+  );
+
+  it("refuses plain http except on this machine", async () => {
+    const insecure = "http://auth.example.com";
+    mockServer(tokenOk(), {
+      issuer: insecure,
+      authorization_endpoint: `${insecure}/oauth/authorize`,
+      token_endpoint: `${insecure}/oauth/token`,
+      registration_endpoint: `${insecure}/oauth/register`,
+    });
+
+    await expect(
+      loginWithBrowser("https://app", "https://app/api", {
+        paste: true,
+        confirmServer: trust,
+      }),
+    ).rejects.toThrow("issuer (http://auth.example.com) must use https");
   });
 });
 

@@ -29,6 +29,12 @@ export type StoredCredentials = {
    * renewed for, this API.
    */
   apiUrl?: string;
+  /**
+   * Origin of the authorization server the user signed in with (and, for
+   * servers other than Reflag's, confirmed). Tokens are only refreshed and
+   * revoked at endpoints under it. Absent for sessions saved by CLI 2.1.x.
+   */
+  issuer?: string;
 };
 
 type AuthFile = {

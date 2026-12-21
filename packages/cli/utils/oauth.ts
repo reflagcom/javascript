@@ -5,7 +5,11 @@ import chalk from "chalk";
 import open from "open";
 
 import type { StoredCredentials } from "../stores/auth.js";
-import { DEFAULT_AUTH_TIMEOUT } from "./constants.js";
+import {
+  DEFAULT_API_URL,
+  DEFAULT_AUTH_TIMEOUT,
+  DEFAULT_OAUTH_ISSUER,
+} from "./constants.js";
 import { errorUrl, successUrl } from "./urls.js";
 
 /**
@@ -22,6 +26,8 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const CALLBACK_PATH = "/oauth_callback";
 
 type OAuthServer = {
+  /** Origin of the metadata's `issuer`. Every endpoint is under it. */
+  issuer: string;
   authorizationEndpoint: string;
   tokenEndpoint: string;
   registrationEndpoint: string;
@@ -45,6 +51,54 @@ export class OAuthError extends Error {
   }
 }
 
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Parse an OAuth server URL. It must use https, or http on this machine
+ * (for local development).
+ */
+function parseServerUrl(url: unknown, name: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(String(url));
+  } catch {
+    throw new OAuthError(`The OAuth server's ${name} is not a valid URL`);
+  }
+  const isLocal =
+    LOCAL_HOSTNAMES.has(parsed.hostname) ||
+    parsed.hostname.endsWith(".localhost");
+  if (
+    parsed.protocol !== "https:" &&
+    !(parsed.protocol === "http:" && isLocal)
+  ) {
+    throw new OAuthError(
+      `The OAuth server's ${name} (${parsed.origin}) must use https`,
+    );
+  }
+  return parsed;
+}
+
+/** Refuse an endpoint that isn't under the authorization server's origin. */
+function assertUnderIssuer(url: unknown, name: string, issuer: string) {
+  const { origin } = parseServerUrl(url, name);
+  if (origin !== issuer) {
+    throw new OAuthError(
+      `The OAuth server's ${name} (${origin}) is not on its issuer ${issuer}. Refusing to send credentials there.`,
+    );
+  }
+}
+
+/**
+ * Whether the API and its authorization server are Reflag's own. Any other
+ * server needs the user's confirmation before signing in.
+ */
+export function isDefaultOAuthServer(apiUrl: string, issuer: string) {
+  return (
+    new URL(apiUrl).origin === new URL(DEFAULT_API_URL).origin &&
+    issuer === new URL(DEFAULT_OAUTH_ISSUER).origin
+  );
+}
+
 export async function getOAuthServer(apiUrl: string): Promise<OAuthServer> {
   const { origin } = new URL(apiUrl);
   const response = await fetch(
@@ -64,13 +118,50 @@ export async function getOAuthServer(apiUrl: string): Promise<OAuthServer> {
     revocation_endpoint?: string;
   };
 
-  return {
+  const issuer = parseServerUrl(data.issuer, "issuer").origin;
+  const server: OAuthServer = {
+    issuer,
     authorizationEndpoint: data.authorization_endpoint,
     tokenEndpoint: data.token_endpoint,
     registrationEndpoint:
       data.registration_endpoint ?? `${data.issuer}/oauth/register`,
     revocationEndpoint: data.revocation_endpoint,
   };
+
+  assertUnderIssuer(
+    server.authorizationEndpoint,
+    "authorization endpoint",
+    issuer,
+  );
+  assertUnderIssuer(server.tokenEndpoint, "token endpoint", issuer);
+  assertUnderIssuer(
+    server.registrationEndpoint,
+    "registration endpoint",
+    issuer,
+  );
+  if (server.revocationEndpoint !== undefined) {
+    assertUnderIssuer(server.revocationEndpoint, "revocation endpoint", issuer);
+  }
+  return server;
+}
+
+/**
+ * Check a stored session's endpoints before sending its refresh token: they
+ * must be under the issuer the user signed in with. Sessions saved before the
+ * issuer was recorded need consistent endpoints on a single origin.
+ */
+function assertStoredEndpoints(credentials: StoredCredentials) {
+  const issuer =
+    credentials.issuer ??
+    parseServerUrl(credentials.tokenEndpoint, "token endpoint").origin;
+  assertUnderIssuer(credentials.tokenEndpoint, "token endpoint", issuer);
+  if (credentials.revocationEndpoint !== undefined) {
+    assertUnderIssuer(
+      credentials.revocationEndpoint,
+      "revocation endpoint",
+      issuer,
+    );
+  }
 }
 
 async function registerClient(
@@ -150,7 +241,7 @@ function toCredentials(
   token: TokenResponse,
   server: Pick<
     StoredCredentials,
-    "clientId" | "tokenEndpoint" | "revocationEndpoint" | "apiUrl"
+    "clientId" | "tokenEndpoint" | "revocationEndpoint" | "apiUrl" | "issuer"
   >,
   previousRefreshToken?: string,
   now = Date.now(),
@@ -167,6 +258,7 @@ function toCredentials(
     tokenEndpoint: server.tokenEndpoint,
     revocationEndpoint: server.revocationEndpoint,
     apiUrl: server.apiUrl,
+    issuer: server.issuer,
   };
 }
 
@@ -211,6 +303,13 @@ export async function refreshCredentials(
   if (!canRefresh(credentials)) {
     throw new OAuthError("No refresh token available");
   }
+  try {
+    assertStoredEndpoints(credentials);
+  } catch (error) {
+    throw new OAuthError(
+      `${(error as Error).message} Run \`reflag login --force\` to sign in again.`,
+    );
+  }
 
   const token = await requestToken(credentials.tokenEndpoint!, {
     grant_type: "refresh_token",
@@ -221,7 +320,6 @@ export async function refreshCredentials(
   return toCredentials(token, credentials, credentials.refreshToken);
 }
 
-/** Best-effort revocation of a refresh token on logout. */
 /**
  * Revoke the stored refresh token. Returns false when a refresh token exists
  * but its revocation couldn't be confirmed.
@@ -231,6 +329,11 @@ export async function revokeCredentials(
 ): Promise<boolean> {
   if (!credentials.refreshToken) return true;
   if (!credentials.revocationEndpoint || !credentials.clientId) return false;
+  try {
+    assertStoredEndpoints(credentials);
+  } catch {
+    return false;
+  }
 
   const response = await fetch(credentials.revocationEndpoint, {
     method: "POST",
@@ -287,7 +390,46 @@ export type BrowserLoginOptions = {
   paste?: boolean;
   /** Ask for the pasted redirect address. Injectable for tests. */
   promptForRedirect?: (signal: AbortSignal) => Promise<string>;
+  /**
+   * Ask whether to sign in with an authorization server other than Reflag's.
+   * Injectable for tests.
+   */
+  confirmServer?: (issuer: string, apiUrl: string) => Promise<boolean>;
 };
+
+/**
+ * Ask before signing in with an authorization server other than Reflag's. A
+ * project's `apiUrl` decides which server that is, so the user must agree to
+ * send their sign-in there. Without a terminal, fail with instructions.
+ */
+async function defaultConfirmServer(issuer: string, apiUrl: string) {
+  const location = `${chalk.bold(issuer)} (for the API at ${new URL(apiUrl).origin})`;
+  if (!process.stdin.isTTY || process.env.CI) {
+    throw new OAuthError(
+      `Signing in with ${location} needs your confirmation because it isn't Reflag's sign-in server. Run \`reflag login\` in an interactive terminal and confirm, or check the \`baseUrl\` and \`apiUrl\` settings.`,
+    );
+  }
+  const { confirm } = await import("@inquirer/prompts");
+  console.error(
+    chalk.yellow(
+      `This sign-in goes to ${location}, not to Reflag's sign-in server.`,
+    ),
+  );
+  try {
+    return await confirm(
+      {
+        message: `Do you trust ${issuer} with your sign-in?`,
+        default: false,
+      },
+      { output: process.stderr },
+    );
+  } catch (error) {
+    if (error instanceof Error && error.name === "ExitPromptError") {
+      return false;
+    }
+    throw error;
+  }
+}
 
 async function defaultPromptForRedirect(signal: AbortSignal) {
   const { input } = await import("@inquirer/prompts");
@@ -324,9 +466,19 @@ export async function loginWithBrowser(
   {
     paste = false,
     promptForRedirect = defaultPromptForRedirect,
+    confirmServer = defaultConfirmServer,
   }: BrowserLoginOptions = {},
 ): Promise<StoredCredentials> {
   const server = await getOAuthServer(apiUrl);
+  // Ask before registering a client, and before any paste prompt starts.
+  if (
+    !isDefaultOAuthServer(apiUrl, server.issuer) &&
+    !(await confirmServer(server.issuer, apiUrl))
+  ) {
+    throw new OAuthError(
+      `Could not authenticate: ${server.issuer} was not trusted`,
+    );
+  }
   const { codeVerifier, codeChallenge, state } = createChallenge();
 
   const callbackServer = http.createServer();
@@ -379,6 +531,7 @@ export async function loginWithBrowser(
         tokenEndpoint: server.tokenEndpoint,
         revocationEndpoint: server.revocationEndpoint,
         apiUrl,
+        issuer: server.issuer,
       });
     } catch (tokenError) {
       throw fail(
