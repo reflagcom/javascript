@@ -107,6 +107,14 @@ class LoginChangedError extends Error {
   }
 }
 
+class SessionRenewedError extends Error {
+  constructor() {
+    super(
+      "Your Reflag session was renewed by another command while this one ran. Run it again.",
+    );
+  }
+}
+
 async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
   const { baseUrl, apiUrl } = configStore.getConfig();
   let stored = authStore.getCredentials(baseUrl);
@@ -126,13 +134,25 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
     const attempted: StoredCredentials = stored;
     try {
       const refreshed = await refreshCredentials(attempted);
-      // A long-paused command must not save its old session over a login or
-      // logout done meanwhile in another terminal.
-      const current = await authStore.reload(baseUrl);
-      if (current?.clientId !== attempted.clientId)
+      // Save only if the stored session is still the one refreshed, checked
+      // under the credentials lock: a long-paused command must not save its
+      // old session over a login, logout or newer refresh done meanwhile in
+      // another terminal.
+      if (
+        await authStore.setCredentials(baseUrl, refreshed, {
+          expect: attempted,
+        })
+      ) {
+        return refreshed.accessToken;
+      }
+      const current = authStore.getCredentials(baseUrl);
+      // Never let a paused command continue as whoever logged in meanwhile.
+      if (!current || current.clientId !== attempted.clientId) {
         throw new LoginChangedError();
-      await authStore.setCredentials(baseUrl, refreshed);
-      return refreshed.accessToken;
+      }
+      // Another process renewed the same login meanwhile: keep its session.
+      // The token just issued to this command is valid too.
+      return isExpiring(current) ? refreshed.accessToken : current.accessToken;
     } catch (error) {
       // Only a rejected session means signing in again. Network errors,
       // rate limits and server errors surface and keep the session.
@@ -155,11 +175,18 @@ async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
   if (rejected && stored !== rejected) {
     // Other processes keep rotating the session: it's still valid, so keep
     // it rather than delete a login we never tried.
-    throw new Error(
-      "Your Reflag session was renewed by another command while this one ran. Run it again.",
-    );
+    throw new SessionRenewedError();
   }
-  if (stored) await authStore.setCredentials(baseUrl, null);
+  // Remove the rejected session, unless another process replaced it meanwhile.
+  if (
+    stored &&
+    !(await authStore.setCredentials(baseUrl, null, { expect: stored }))
+  ) {
+    if (authStore.getCredentials(baseUrl)?.clientId === stored.clientId) {
+      throw new SessionRenewedError();
+    }
+    throw new LoginChangedError();
+  }
   if (!canPromptLogin()) throw new NotLoggedInError();
 
   const credentials = await signIn(baseUrl, apiUrl);

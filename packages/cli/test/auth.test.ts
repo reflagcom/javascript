@@ -19,27 +19,45 @@ let onDisk: StoredCredentials | undefined;
 let apiKey: string | undefined;
 let configApiUrl = "https://app.example.com/api";
 
-vi.mock("../stores/auth.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../stores/auth.js")>()),
-  authStore: {
-    getToken: (baseUrl: string) => ({
-      token: apiKey ?? store.get(baseUrl)?.accessToken,
-      isApiKey: !!apiKey,
-    }),
-    getCredentials: (baseUrl: string) => store.get(baseUrl),
-    setCredentials: vi.fn(
-      async (baseUrl: string, creds: StoredCredentials | null) => {
-        if (creds) store.set(baseUrl, creds);
-        else store.delete(baseUrl);
+vi.mock("../stores/auth.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../stores/auth.js")>();
+  return {
+    ...actual,
+    authStore: {
+      getToken: (baseUrl: string) => ({
+        token: apiKey ?? store.get(baseUrl)?.accessToken,
+        isApiKey: !!apiKey,
+      }),
+      getCredentials: (baseUrl: string) => store.get(baseUrl),
+      setCredentials: vi.fn(
+        async (
+          baseUrl: string,
+          creds: StoredCredentials | null,
+          { expect: expected }: { expect?: StoredCredentials | null } = {},
+        ) => {
+          const current = onDisk ?? store.get(baseUrl);
+          if (
+            expected !== undefined &&
+            !actual.isSameSession(current, expected ?? undefined)
+          ) {
+            if (current) store.set(baseUrl, current);
+            else store.delete(baseUrl);
+            return false;
+          }
+          onDisk = undefined;
+          if (creds) store.set(baseUrl, creds);
+          else store.delete(baseUrl);
+          return true;
+        },
+      ),
+      isUsingApiKey: () => !!apiKey,
+      reload: async (baseUrl: string) => {
+        if (onDisk) store.set(baseUrl, onDisk);
+        return store.get(baseUrl);
       },
-    ),
-    isUsingApiKey: () => !!apiKey,
-    reload: async (baseUrl: string) => {
-      if (onDisk) store.set(baseUrl, onDisk);
-      return store.get(baseUrl);
     },
-  },
-}));
+  };
+});
 
 vi.mock("../stores/config.js", () => ({
   configStore: {
@@ -206,8 +224,9 @@ describe("getAccessToken", () => {
       .mockResolvedValueOnce({ ...fresh, accessToken: "renewed" });
     const { getAccessToken } = await import("../utils/auth.js");
 
+    const rotated = onDisk;
     await expect(getAccessToken()).resolves.toBe("renewed");
-    expect(refreshCredentials).toHaveBeenLastCalledWith(onDisk);
+    expect(refreshCredentials).toHaveBeenLastCalledWith(rotated);
     expect(store.get(baseUrl)?.accessToken).toBe("renewed");
   });
 
@@ -254,9 +273,44 @@ describe("getAccessToken", () => {
     });
     const { getAccessToken } = await import("../utils/auth.js");
 
+    const other = onDisk;
     await expect(getAccessToken()).rejects.toThrow("logged in or out");
-    expect(store.get(baseUrl)).toEqual(onDisk);
-    expect(authStore.setCredentials).not.toHaveBeenCalled();
+    expect(store.get(baseUrl)).toEqual(other);
+    expect(authStore.setCredentials).toHaveBeenCalledWith(
+      baseUrl,
+      expect.objectContaining({ accessToken: "old-account" }),
+      { expect: expired },
+    );
+  });
+
+  it("keeps a session the same login renewed meanwhile", async () => {
+    store.set(baseUrl, expired);
+    onDisk = { ...fresh, accessToken: "other-process", refreshToken: "r2" };
+    vi.mocked(refreshCredentials).mockResolvedValueOnce({
+      ...fresh,
+      accessToken: "this-process",
+      refreshToken: "r3",
+    });
+    const { getAccessToken } = await import("../utils/auth.js");
+
+    const other = onDisk;
+    await expect(getAccessToken()).resolves.toBe("other-process");
+    expect(store.get(baseUrl)).toEqual(other);
+  });
+
+  it("doesn't clear a rejected session that was replaced meanwhile", async () => {
+    store.set(baseUrl, expired);
+    vi.mocked(refreshCredentials).mockRejectedValueOnce(
+      new OAuthError("expired", "invalid_grant"),
+    );
+    vi.mocked(authStore.setCredentials).mockImplementationOnce(async (url) => {
+      store.set(url, { ...fresh, clientId: "other" });
+      return false;
+    });
+    const { getAccessToken } = await import("../utils/auth.js");
+
+    await expect(getAccessToken()).rejects.toThrow("logged in or out");
+    expect(store.get(baseUrl)?.clientId).toBe("other");
   });
 
   it("uses a non-refreshable token until it actually expires", async () => {
