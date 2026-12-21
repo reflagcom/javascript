@@ -1,4 +1,4 @@
-import ora from "ora";
+import ora, { type Ora } from "ora";
 
 import { handleError } from "./errors.js";
 
@@ -36,9 +36,35 @@ export function info(message: string) {
   console.error(message);
 }
 
+let activeSpinner: Ora | undefined;
+
 /**
- * Run a step with a spinner (on stderr, hidden in `--json` mode) and exit
- * with a tagged error on failure.
+ * Start a spinner (on stderr, hidden in `--json` mode) that `withoutSpinner`
+ * pauses while signing in. Use this instead of calling `ora` directly
+ * around anything that may need a login.
+ */
+export function startSpinner(text: string): Ora {
+  const spinner = ora({ text, isSilent: jsonOutput }).start();
+  activeSpinner = spinner;
+  return spinner;
+}
+
+/**
+ * Run `fn` with any running spinner stopped, so an interactive prompt (such
+ * as signing in) has the terminal's input and output to itself.
+ */
+export async function withoutSpinner<T>(fn: () => Promise<T>): Promise<T> {
+  const spinner = activeSpinner?.isSpinning ? activeSpinner : undefined;
+  spinner?.stop();
+  try {
+    return await fn();
+  } finally {
+    spinner?.start();
+  }
+}
+
+/**
+ * Run a step with a spinner and exit with a tagged error on failure.
  */
 export async function step<T>(
   tag: string,
@@ -46,7 +72,7 @@ export async function step<T>(
   fn: () => Promise<T>,
   done?: string | ((result: T) => string),
 ): Promise<T> {
-  const spinner = ora({ text, isSilent: jsonOutput }).start();
+  const spinner = startSpinner(text);
   try {
     const result = await fn();
     const message = typeof done === "function" ? done(result) : done;
@@ -55,6 +81,8 @@ export async function step<T>(
     return result;
   } catch (error) {
     spinner.fail();
-    handleError(error, tag);
+    return handleError(error, tag);
+  } finally {
+    if (activeSpinner === spinner) activeSpinner = undefined;
   }
 }

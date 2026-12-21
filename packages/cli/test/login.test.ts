@@ -1,0 +1,267 @@
+import http from "node:http";
+
+import open from "open";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { isHeadlessSession, loginWithBrowser } from "../utils/oauth.js";
+
+vi.mock("open", () => ({ default: vi.fn(() => Promise.resolve()) }));
+
+const metadata = {
+  issuer: "https://auth.example.com",
+  authorization_endpoint: "https://auth.example.com/oauth/authorize",
+  token_endpoint: "https://auth.example.com/oauth/token",
+  registration_endpoint: "https://auth.example.com/oauth/register",
+  revocation_endpoint: "https://auth.example.com/oauth/token/revoke",
+};
+
+const fetchMock = vi.fn();
+let printed: string[];
+
+/** The authorize URL the CLI printed for the user. */
+function authorizeUrl() {
+  const match = printed.join("\n").match(/https:\/\/auth\.example\.com\S+/);
+  if (!match) throw new Error("no authorize URL printed");
+  // Strip ANSI color codes that chalk may add.
+  // eslint-disable-next-line no-control-regex
+  return new URL(match[0].replace(/\u001b\[\d+m/g, ""));
+}
+
+/** The address the browser lands on after signing in. */
+function redirectAddress(params: Record<string, string> = {}) {
+  const authorize = authorizeUrl();
+  const redirect = new URL(authorize.searchParams.get("redirect_uri")!);
+  redirect.searchParams.set("code", "auth-code");
+  redirect.searchParams.set("state", authorize.searchParams.get("state")!);
+  for (const [key, value] of Object.entries(params)) {
+    redirect.searchParams.set(key, value);
+  }
+  return redirect.toString();
+}
+
+function mockServer(tokenResponse: Response = tokenOk()) {
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url.endsWith("/.well-known/oauth-authorization-server")) {
+      return Response.json(metadata);
+    }
+    if (url === metadata.registration_endpoint) {
+      return Response.json({ client_id: "client-1" });
+    }
+    if (url === metadata.token_endpoint) return tokenResponse;
+    throw new Error(`unexpected fetch ${url}`);
+  });
+}
+
+function tokenOk() {
+  return Response.json({
+    access_token: "access",
+    refresh_token: "refresh",
+    expires_in: 3600,
+  });
+}
+
+const tokenRequests = () =>
+  fetchMock.mock.calls.filter(([url]) => url === metadata.token_endpoint);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubGlobal("fetch", fetchMock);
+  printed = [];
+  vi.spyOn(console, "error").mockImplementation((...args) => {
+    printed.push(args.join(" "));
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("paste login", () => {
+  it("completes the login from the pasted redirect address without opening a browser", async () => {
+    mockServer();
+
+    const credentials = await loginWithBrowser(
+      "https://app",
+      "https://app/api",
+      {
+        paste: true,
+        promptForRedirect: async () => redirectAddress(),
+      },
+    );
+
+    expect(credentials).toMatchObject({
+      accessToken: "access",
+      refreshToken: "refresh",
+      clientId: "client-1",
+      tokenEndpoint: metadata.token_endpoint,
+    });
+    expect(open).not.toHaveBeenCalled();
+    const [, init] = tokenRequests()[0];
+    const body = Object.fromEntries(init.body);
+    expect(body).toMatchObject({
+      grant_type: "authorization_code",
+      code: "auth-code",
+      client_id: "client-1",
+      redirect_uri: authorizeUrl().searchParams.get("redirect_uri"),
+    });
+    expect(body.code_verifier).toBeTruthy();
+    expect(printed.join("\n")).toContain("paste it below");
+  });
+
+  it("rejects a pasted address from another login attempt", async () => {
+    mockServer();
+
+    await expect(
+      loginWithBrowser("https://app", "https://app/api", {
+        paste: true,
+        promptForRedirect: async () => redirectAddress({ state: "other" }),
+      }),
+    ).rejects.toThrow("invalid state");
+    expect(tokenRequests()).toHaveLength(0);
+  });
+
+  it("reports a denied sign-in", async () => {
+    mockServer();
+
+    await expect(
+      loginWithBrowser("https://app", "https://app/api", {
+        paste: true,
+        promptForRedirect: async () =>
+          redirectAddress({
+            error: "access_denied",
+            error_description: "User denied access",
+          }),
+      }),
+    ).rejects.toThrow("User denied access");
+  });
+
+  it("rejects pasted text that isn't a URL instead of waiting", async () => {
+    mockServer();
+
+    await expect(
+      loginWithBrowser("https://app", "https://app/api", {
+        paste: true,
+        promptForRedirect: async () => "not a url",
+      }),
+    ).rejects.toThrow("isn't a URL");
+  });
+
+  it("still accepts the automatic callback and cancels the prompt", async () => {
+    mockServer();
+    let promptSignal: AbortSignal | undefined;
+
+    const login = loginWithBrowser("https://app", "https://app/api", {
+      paste: true,
+      promptForRedirect: (signal) => {
+        promptSignal = signal;
+        return new Promise((_, reject) =>
+          signal.addEventListener("abort", () =>
+            reject(new Error("prompt aborted")),
+          ),
+        );
+      },
+    });
+
+    await vi.waitFor(() => expect(promptSignal).toBeDefined());
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      http
+        .get(redirectAddress(), (res) => resolve(res.statusCode))
+        .on("error", reject);
+    });
+
+    await expect(login).resolves.toMatchObject({ accessToken: "access" });
+    expect(status).toBe(302);
+    expect(promptSignal!.aborted).toBe(true);
+    expect(tokenRequests()).toHaveLength(1);
+  });
+
+  it("fails the login when the prompt is cancelled", async () => {
+    mockServer();
+
+    await expect(
+      loginWithBrowser("https://app", "https://app/api", {
+        paste: true,
+        promptForRedirect: async () => {
+          throw new Error("User force closed the prompt");
+        },
+      }),
+    ).rejects.toThrow("force closed");
+  });
+
+  it("turns Ctrl+C into a failed login, not a quiet exit", async () => {
+    mockServer();
+    const { ExitPromptError } = await import("@inquirer/core");
+
+    const login = loginWithBrowser("https://app", "https://app/api", {
+      paste: true,
+      promptForRedirect: async () => {
+        throw new ExitPromptError("User force closed the prompt");
+      },
+    });
+    await expect(login).rejects.toThrow("login cancelled");
+    await expect(login).rejects.not.toBeInstanceOf(ExitPromptError);
+  });
+
+  it("stores the API URL with the session", async () => {
+    mockServer();
+    const login = loginWithBrowser("https://app", "https://app/api", {
+      paste: true,
+      promptForRedirect: async () => redirectAddress(),
+    });
+    await expect(login).resolves.toMatchObject({ apiUrl: "https://app/api" });
+  });
+});
+
+describe("browser login", () => {
+  it("opens the browser and doesn't prompt", async () => {
+    mockServer();
+    const promptForRedirect = vi.fn();
+
+    const login = loginWithBrowser("https://app", "https://app/api", {
+      promptForRedirect,
+    });
+    await vi.waitFor(() => expect(open).toHaveBeenCalled());
+    await new Promise<void>((resolve, reject) => {
+      http.get(redirectAddress(), () => resolve()).on("error", reject);
+    });
+
+    await expect(login).resolves.toMatchObject({ accessToken: "access" });
+    expect(promptForRedirect).not.toHaveBeenCalled();
+  });
+
+  it("includes the server's reason when client registration fails", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url === metadata.registration_endpoint
+        ? Response.json(
+            {
+              error: "invalid_redirect_uri",
+              error_description: "redirect_uris is required",
+            },
+            { status: 400 },
+          )
+        : Response.json(metadata),
+    );
+
+    await expect(
+      loginWithBrowser("https://app", "https://app/api", { paste: true }),
+    ).rejects.toThrow(
+      "Could not register client with OAuth server: redirect_uris is required",
+    );
+  });
+});
+
+describe("isHeadlessSession", () => {
+  it.each([
+    [{ SSH_CONNECTION: "1.2.3.4 22 5.6.7.8 22" }, "darwin", true],
+    [{ SSH_TTY: "/dev/pts/0", DISPLAY: ":0" }, "linux", true],
+    [{}, "linux", true],
+    [{ DISPLAY: ":0" }, "linux", false],
+    [{ WAYLAND_DISPLAY: "wayland-0" }, "linux", false],
+    [{ WSL_DISTRO_NAME: "Ubuntu" }, "linux", false],
+    [{}, "darwin", false],
+    [{}, "win32", false],
+  ] as const)("%o on %s → %s", (env, platform, expected) => {
+    expect(isHeadlessSession(env, platform)).toBe(expected);
+  });
+});

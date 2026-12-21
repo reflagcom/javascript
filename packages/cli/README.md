@@ -125,9 +125,11 @@ If you prefer more control over each step, use the individual commands (`init`, 
 
 `login` signs you in through your browser. The CLI stores a refresh token in `~/.reflag-credentials.json` (readable only by you; an existing login in `~/.reflag-auth` from CLI 2.0 is picked up and that file is left for older versions) and renews your session automatically, so you don't need to log in again when an access token expires. Use `--force` to sign in again anyway.
 
+Over SSH, or on a machine without a browser, the CLI prints the sign-in URL instead of opening a browser. Open it on any computer and sign in. The browser then goes to a `http://localhost:...` address that usually fails to load: copy that address from the address bar and paste it into the terminal. The CLI does this automatically in SSH sessions and on Linux without a display; use `reflag login --no-browser` to choose it yourself.
+
 `logout` revokes the refresh token and removes the stored credentials.
 
-Commands that need a login open the browser automatically in an interactive terminal. In CI or other non-interactive shells they fail immediately instead; use an API key there (see [Using in CI/CD Pipelines](#using-in-cicd-pipelines)).
+Commands that need a login start the same sign-in automatically in an interactive terminal. In CI or other non-interactive shells they fail immediately instead; use an API key there (see [Using in CI/CD Pipelines](#using-in-cicd-pipelines)).
 
 ### `reflag apps`
 
