@@ -390,6 +390,8 @@ describe("OAuth token handling", () => {
       refresh_token: "refresh-1",
       client_id: "client",
     });
+    // A redirect must not carry the refresh token to another origin.
+    expect(init.redirect).toBe("error");
     expect(result).toMatchObject({
       accessToken: "renewed",
       refreshToken: "refresh-1",
@@ -476,6 +478,7 @@ describe("revokeCredentials", () => {
   it("confirms a revoked refresh token", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
     await expect(revokeCredentials(revocable)).resolves.toBe(true);
+    expect(fetchMock.mock.calls[0][1].redirect).toBe("error");
   });
 
   it("reports when revocation fails or isn't possible", async () => {

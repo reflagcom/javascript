@@ -181,6 +181,8 @@ async function registerClient(
       redirect_uris: [redirectUri],
       scope: OAUTH_SCOPES,
     }),
+    // A redirect could carry the body (with codes or tokens) to another origin.
+    redirect: "error",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
@@ -212,6 +214,7 @@ async function requestToken(
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(params),
+    redirect: "error",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
@@ -343,6 +346,7 @@ export async function revokeCredentials(
       token_type_hint: "refresh_token",
       client_id: credentials.clientId,
     }),
+    redirect: "error",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   }).catch(() => undefined);
   return !!response?.ok;
@@ -391,36 +395,61 @@ export type BrowserLoginOptions = {
   /** Ask for the pasted redirect address. Injectable for tests. */
   promptForRedirect?: (signal: AbortSignal) => Promise<string>;
   /**
-   * Ask whether to sign in with an authorization server other than Reflag's.
+   * Ask whether to sign in when the authorization server or the API isn't
+   * Reflag's.
    * Injectable for tests.
    */
   confirmServer?: (issuer: string, apiUrl: string) => Promise<boolean>;
 };
 
 /**
- * Ask before signing in with an authorization server other than Reflag's. A
- * project's `apiUrl` decides which server that is, so the user must agree to
- * send their sign-in there. Without a terminal, fail with instructions.
+ * What the user is asked to trust: the authorization server, unless it is
+ * Reflag's, and the API that will receive their access token, unless it is
+ * Reflag's.
+ */
+export function describeTrust(issuer: string, apiUrl: string) {
+  const api = new URL(apiUrl).origin;
+  const reflagIssuer = issuer === new URL(DEFAULT_OAUTH_ISSUER).origin;
+  const reflagApi = api === new URL(DEFAULT_API_URL).origin;
+  const parts: string[] = [];
+  if (!reflagIssuer) {
+    parts.push(`sign in with ${issuer}, which isn't Reflag's sign-in server`);
+  }
+  if (!reflagApi) {
+    parts.push(
+      `send your Reflag access token to the API at ${api}, which isn't Reflag's API`,
+    );
+  }
+  const recipients = [
+    ...new Set([
+      ...(reflagIssuer ? [] : [issuer]),
+      ...(reflagApi ? [] : [api]),
+    ]),
+  ];
+  return {
+    warning: `This login would ${parts.join(", and ")}.`,
+    question: `Do you trust ${recipients.join(" and ")} with your Reflag login?`,
+  };
+}
+
+/**
+ * Ask before signing in with an authorization server or API other than
+ * Reflag's. A project's `apiUrl` decides both, so the user must agree to send
+ * their sign-in and access token there. Without a terminal, fail with
+ * instructions.
  */
 async function defaultConfirmServer(issuer: string, apiUrl: string) {
-  const location = `${chalk.bold(issuer)} (for the API at ${new URL(apiUrl).origin})`;
+  const { warning, question } = describeTrust(issuer, apiUrl);
   if (!process.stdin.isTTY || process.env.CI) {
     throw new OAuthError(
-      `Signing in with ${location} needs your confirmation because it isn't Reflag's sign-in server. Run \`reflag login\` in an interactive terminal and confirm, or check the \`baseUrl\` and \`apiUrl\` settings.`,
+      `${warning} That needs your confirmation: run \`reflag login\` in an interactive terminal and confirm, or check the \`baseUrl\` and \`apiUrl\` settings.`,
     );
   }
   const { confirm } = await import("@inquirer/prompts");
-  console.error(
-    chalk.yellow(
-      `This sign-in goes to ${location}, not to Reflag's sign-in server.`,
-    ),
-  );
+  console.error(chalk.yellow(warning));
   try {
     return await confirm(
-      {
-        message: `Do you trust ${issuer} with your sign-in?`,
-        default: false,
-      },
+      { message: question, default: false },
       { output: process.stderr },
     );
   } catch (error) {

@@ -1,11 +1,20 @@
 import http from "node:http";
 
+import { confirm } from "@inquirer/prompts";
 import open from "open";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isHeadlessSession, loginWithBrowser } from "../utils/oauth.js";
+import {
+  describeTrust,
+  isHeadlessSession,
+  loginWithBrowser,
+} from "../utils/oauth.js";
 
 vi.mock("open", () => ({ default: vi.fn(() => Promise.resolve()) }));
+vi.mock("@inquirer/prompts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@inquirer/prompts")>()),
+  confirm: vi.fn(),
+}));
 
 const metadata = {
   issuer: "https://auth.example.com",
@@ -112,6 +121,8 @@ describe("paste login", () => {
       redirect_uri: authorizeUrl().searchParams.get("redirect_uri"),
     });
     expect(body.code_verifier).toBeTruthy();
+    // Following a redirect would send the code to an unconfirmed origin.
+    expect(init.redirect).toBe("error");
     expect(printed.join("\n")).toContain("paste it below");
   });
 
@@ -346,6 +357,58 @@ describe("authorization server trust", () => {
     ).rejects.toThrow("https://clerk.reflag.com was not trusted");
     expect(confirmServer).toHaveBeenCalled();
     expect(registrations()).toHaveLength(0);
+  });
+
+  it("asks the user to trust a custom API that advertises Reflag's server", async () => {
+    mockServer(tokenOk(), reflagMetadata);
+    vi.mocked(confirm).mockResolvedValueOnce(false);
+    const isTTY = process.stdin.isTTY;
+    process.stdin.isTTY = true;
+    vi.stubEnv("CI", "");
+    try {
+      await expect(
+        loginWithBrowser("https://app", "https://app/api", { paste: true }),
+      ).rejects.toThrow("was not trusted");
+    } finally {
+      process.stdin.isTTY = isTTY;
+      vi.unstubAllEnvs();
+    }
+
+    expect(vi.mocked(confirm).mock.calls[0][0]).toMatchObject({
+      message: "Do you trust https://app with your Reflag login?",
+      default: false,
+    });
+    const warning = printed.join("\n");
+    expect(warning).toContain(
+      "send your Reflag access token to the API at https://app",
+    );
+    expect(warning).not.toContain("clerk.reflag.com");
+    expect(registrations()).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      "https://clerk.reflag.com",
+      "https://custom.example.com/api",
+      "Do you trust https://custom.example.com with your Reflag login?",
+    ],
+    [
+      "https://auth.example.com",
+      "https://app.reflag.com/api",
+      "Do you trust https://auth.example.com with your Reflag login?",
+    ],
+    [
+      "https://auth.example.com",
+      "https://custom.example.com/api",
+      "Do you trust https://auth.example.com and https://custom.example.com with your Reflag login?",
+    ],
+    [
+      "http://localhost:3100",
+      "http://localhost:3100/api",
+      "Do you trust http://localhost:3100 with your Reflag login?",
+    ],
+  ])("names what needs trust for %s and %s", (issuer, apiUrl, question) => {
+    expect(describeTrust(issuer, apiUrl).question).toBe(question);
   });
 
   it("refuses another server without a terminal to confirm it", async () => {
