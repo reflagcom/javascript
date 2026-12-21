@@ -48,6 +48,13 @@ export const mcpAction = async (options: {
     throw new Error(`Unsupported platform for editor: ${selectedEditor}`);
   }
 
+  if (options.scope === "local" && !fullLocalPath) {
+    handleError(
+      `${ConfigPaths[selectedEditor].name} has no project-local configuration. Use --scope global.`,
+      "MCP Configuration",
+    );
+  }
+
   let configPathType: "global" | "local" = "global";
   if (fullLocalPath) {
     if (options.scope) {
@@ -83,6 +90,11 @@ export const mcpAction = async (options: {
     } catch {
       spinner.fail(
         `Failed to parse configuration file ${chalk.cyan(displayConfigPath)}.`,
+      );
+      // Writing now would replace the user's other settings with ours.
+      handleError(
+        "Fix the file's JSON and run this again; it wasn't changed.",
+        "MCP Configuration",
       );
     }
     spinner.succeed(

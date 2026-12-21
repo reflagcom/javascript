@@ -1,352 +1,226 @@
-import crypto from "crypto";
-import http from "http";
-
-import chalk from "chalk";
-import open from "open";
-
 import { authStore } from "../stores/auth.js";
+import type { StoredCredentials } from "../stores/auth.js";
 import { configStore } from "../stores/config.js";
 import {
   CLIENT_VERSION_HEADER_NAME,
   CLIENT_VERSION_HEADER_VALUE,
-  DEFAULT_AUTH_TIMEOUT,
 } from "./constants.js";
 import { ResponseError } from "./errors.js";
-import { ParamType } from "./types.js";
-import { errorUrl, successUrl } from "./urls.js";
+import {
+  canRefresh,
+  isExpiring,
+  isSessionRejected,
+  loginWithBrowser,
+  refreshCredentials,
+} from "./oauth.js";
 
-const maxRetryCount = 1;
+type ParamType = string | number | boolean | Date;
 
-interface waitForAccessToken {
-  accessToken: string;
-  expiresAt: Date;
-}
-
-async function getOAuthServerUrls(apiUrl: string) {
-  const { protocol, host } = new URL(apiUrl);
-  const wellKnownUrl = `${protocol}//${host}/.well-known/oauth-authorization-server`;
-
-  const response = await fetch(wellKnownUrl, {
-    signal: AbortSignal.timeout(5000),
-  });
-
-  if (response.ok) {
-    const data = (await response.json()) as {
-      authorization_endpoint: string;
-      token_endpoint: string;
-      registration_endpoint: string;
-      issuer: string;
-    };
-
-    return {
-      registrationEndpoint:
-        data.registration_endpoint ?? `${data.issuer}/oauth/register`,
-      authorizationEndpoint: data.authorization_endpoint,
-      tokenEndpoint: data.token_endpoint,
-      issuer: data.issuer,
-    };
-  }
-
-  throw new Error("Failed to fetch OAuth server metadata");
-}
-
-async function registerClient(
-  registrationEndpoint: string,
-  redirectUri: string,
-) {
-  const registrationResponse = await fetch(registrationEndpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      client_name: "Reflag CLI",
-      token_endpoint_auth_method: "none",
-      grant_types: ["authorization_code"],
-      redirect_uris: [redirectUri],
-    }),
-    signal: AbortSignal.timeout(5000),
-  });
-
-  if (!registrationResponse.ok) {
-    throw new Error(`Could not register client with OAuth server`);
-  }
-
-  const registrationData = (await registrationResponse.json()) as {
-    client_id: string;
-  };
-
-  return registrationData.client_id;
-}
-
-async function exchangeCodeForToken(
-  tokenEndpoint: string,
-  clientId: string,
-  code: string,
-  codeVerifier: string,
-  redirectUri: string,
-) {
-  const response = await fetch(tokenEndpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: clientId,
-      code,
-      code_verifier: codeVerifier,
-      redirect_uri: redirectUri,
-    }),
-    signal: AbortSignal.timeout(5000),
-  });
-
-  if (!response.ok) {
-    let errorDescription: string | undefined;
-
-    try {
-      const errorResponse = await response.json();
-      errorDescription = errorResponse.error_description || errorResponse.error;
-    } catch {
-      // ignore
-    }
-
-    return { error: errorDescription ?? "unknown error" };
-  }
-
-  const successResponse = (await response.json()) as {
-    access_token: string;
-    expires_in: number;
-  };
-
-  return {
-    accessToken: successResponse.access_token,
-    expiresAt: new Date(Date.now() + successResponse.expires_in * 1000),
-  };
-}
-
-function createChallenge() {
-  // PKCE code verifier and challenge
-  const codeVerifier = crypto.randomBytes(32).toString("base64url");
-  const codeChallenge = crypto
-    .createHash("sha256")
-    .update(codeVerifier)
-    .digest("base64")
-    .replace(/=/g, "")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_");
-
-  const state = crypto.randomUUID();
-
-  return { codeVerifier, codeChallenge, state };
-}
-
-export async function waitForAccessToken(baseUrl: string, apiUrl: string) {
-  const { authorizationEndpoint, tokenEndpoint, registrationEndpoint } =
-    await getOAuthServerUrls(apiUrl);
-
-  let resolve: (args: waitForAccessToken) => void;
-  let reject: (arg0: Error) => void;
-
-  const promise = new Promise<waitForAccessToken>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-
-  const { codeVerifier, codeChallenge, state } = createChallenge();
-
-  const timeout = setTimeout(() => {
-    cleanupAndReject(
-      `authentication timed out after ${DEFAULT_AUTH_TIMEOUT / 1000} seconds`,
+export class NotLoggedInError extends Error {
+  constructor() {
+    super(
+      "Not logged in. Run `reflag login` in an interactive terminal, or set REFLAG_API_KEY (or --api-key) for non-interactive use.",
     );
-  }, DEFAULT_AUTH_TIMEOUT);
-
-  function cleanupAndReject(message: string) {
-    cleanup();
-    reject(new Error(`Could not authenticate: ${message}`));
+    this.name = "NotLoggedInError";
   }
+}
 
-  function cleanup() {
-    clearTimeout(timeout);
-    server.close();
-    server.closeAllConnections();
-  }
+/** Interactive sign-in needs a terminal and a browser; CI has neither. */
+function canPromptLogin() {
+  return !!process.stdin.isTTY && !process.env.CI;
+}
 
-  const server = http.createServer();
+let pendingToken: Promise<string> | undefined;
 
-  server.listen();
-
-  const address = server.address();
-  if (address == null || typeof address !== "object") {
-    throw new Error("Could not start server");
-  }
-
-  const callbackPath = "/oauth_callback";
-  const redirectUri = `http://localhost:${address.port}${callbackPath}`;
-
-  const clientId = await registerClient(registrationEndpoint, redirectUri);
-
-  const params = {
-    response_type: "code",
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    state,
-    code_challenge: codeChallenge,
-    code_challenge_method: "S256",
-  };
-
-  const browserUrl = `${authorizationEndpoint}?${new URLSearchParams(params).toString()}`;
-
-  server.on("request", async (req, res) => {
-    if (!clientId || !redirectUri) {
-      res.writeHead(500).end("Something went wrong");
-
-      cleanupAndReject("something went wrong");
-      return;
-    }
-
-    const url = new URL(req.url ?? "/", "http://127.0.0.1");
-
-    if (url.pathname !== callbackPath) {
-      res.writeHead(404).end("Invalid path");
-
-      cleanupAndReject("invalid path");
-      return;
-    }
-
-    const error = url.searchParams.get("error");
-    if (error) {
-      res.writeHead(400).end("Could not authenticate");
-
-      const errorDescription = url.searchParams.get("error_description");
-      cleanupAndReject(`${errorDescription || error} `);
-      return;
-    }
-
-    const code = url.searchParams.get("code");
-    if (!code) {
-      res.writeHead(400).end("Could not authenticate");
-
-      cleanupAndReject("no code provided");
-      return;
-    }
-
-    const response = await exchangeCodeForToken(
-      tokenEndpoint,
-      clientId,
-      code,
-      codeVerifier,
-      redirectUri,
-    );
-
-    if ("error" in response) {
-      res
-        .writeHead(302, {
-          location: errorUrl(
-            baseUrl,
-            "Could not authenticate: unable to fetch access token",
-          ),
-        })
-        .end("Could not authenticate");
-
-      cleanupAndReject(JSON.stringify(response.error));
-      return;
-    }
-
-    res
-      .writeHead(302, {
-        location: successUrl(baseUrl),
-      })
-      .end("Authentication successful");
-
-    cleanup();
-    resolve(response);
-  });
-
-  console.log(
-    `Opened web browser to facilitate login: ${chalk.cyan(browserUrl)}`,
+/**
+ * Return a usable access token for the configured base URL:
+ * 1. an explicit API key,
+ * 2. the stored access token while it is not about to expire,
+ * 3. a token obtained with the stored refresh token,
+ * 4. a fresh browser sign-in (interactive terminals only).
+ *
+ * `forceRefresh` skips step 2, for use after the API rejected the token.
+ * Concurrent callers share one refresh/sign-in.
+ */
+export function getAccessToken({ forceRefresh = false } = {}) {
+  const { token, isApiKey } = authStore.getToken(
+    configStore.getConfig("baseUrl"),
   );
+  if (isApiKey && token) return Promise.resolve(token);
 
-  void open(browserUrl);
-
-  return promise;
+  if (!pendingToken) {
+    pendingToken = resolveAccessToken(forceRefresh).finally(() => {
+      pendingToken = undefined;
+    });
+  }
+  return pendingToken;
 }
 
+const origin = (url: string) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return url;
+  }
+};
+
+/**
+ * Personal tokens only go to the API the user signed in for. A project that
+ * points `apiUrl` elsewhere needs its own sign-in.
+ */
+function assertSameApi(
+  stored: StoredCredentials,
+  baseUrl: string,
+  apiUrl: string,
+) {
+  // Logins from CLI 2.0.x didn't record their API: trust only the default
+  // API of the base URL they were saved for.
+  const signedInFor = origin(stored.apiUrl ?? baseUrl);
+  if (signedInFor !== origin(apiUrl)) {
+    throw new Error(
+      `Your login is for ${signedInFor}, but this project uses the API at ${origin(apiUrl)}. Run \`reflag login --force\` to sign in for it.`,
+    );
+  }
+}
+
+class LoginChangedError extends Error {
+  constructor() {
+    super(
+      "You logged in or out while this command ran. Run it again to use the current login.",
+    );
+  }
+}
+
+async function resolveAccessToken(forceRefresh: boolean): Promise<string> {
+  const { baseUrl, apiUrl } = configStore.getConfig();
+  let stored = authStore.getCredentials(baseUrl);
+  if (stored) assertSameApi(stored, baseUrl, apiUrl);
+
+  if (stored && !forceRefresh && !isExpiring(stored)) {
+    return stored.accessToken;
+  }
+
+  // Two attempts: the second uses a session another process rotated in.
+  let rejected: StoredCredentials | undefined;
+  for (
+    let attempt = 0;
+    stored && canRefresh(stored) && attempt < 2;
+    attempt++
+  ) {
+    const attempted: StoredCredentials = stored;
+    try {
+      const refreshed = await refreshCredentials(attempted);
+      // A long-paused command must not save its old session over a login or
+      // logout done meanwhile in another terminal.
+      const current = await authStore.reload(baseUrl);
+      if (current?.clientId !== attempted.clientId)
+        throw new LoginChangedError();
+      await authStore.setCredentials(baseUrl, refreshed);
+      return refreshed.accessToken;
+    } catch (error) {
+      // Only a rejected session means signing in again. Network errors,
+      // rate limits and server errors surface and keep the session.
+      if (!isSessionRejected(error)) throw error;
+      rejected = attempted;
+      // Another CLI process may have rotated the refresh token meanwhile.
+      const current = await authStore.reload(baseUrl);
+      if (!current || current.refreshToken === attempted.refreshToken) break;
+      assertSameApi(current, baseUrl, apiUrl);
+      // Rotation keeps the OAuth client; a new sign-in registers a new one.
+      // Never let a paused command continue as whoever logged in meanwhile.
+      if (current.clientId !== attempted.clientId) {
+        throw new LoginChangedError();
+      }
+      if (!isExpiring(current)) return current.accessToken;
+      stored = current;
+    }
+  }
+
+  if (rejected && stored !== rejected) {
+    // Other processes keep rotating the session: it's still valid, so keep
+    // it rather than delete a login we never tried.
+    throw new Error(
+      "Your Reflag session was renewed by another command while this one ran. Run it again.",
+    );
+  }
+  if (stored) await authStore.setCredentials(baseUrl, null);
+  if (!canPromptLogin()) throw new NotLoggedInError();
+
+  const credentials = await loginWithBrowser(baseUrl, apiUrl);
+  await authStore.setCredentials(baseUrl, credentials);
+  return credentials.accessToken;
+}
+
+export function clientVersionHeaders(): Record<string, string> {
+  return {
+    [CLIENT_VERSION_HEADER_NAME]: CLIENT_VERSION_HEADER_VALUE(
+      configStore.getClientVersion() ?? "unknown",
+    ),
+  };
+}
+
+/**
+ * Fetch with the CLI's credentials. On a 401 with personal credentials the
+ * token is refreshed (or the user signs in again) and the request is retried once.
+ */
+export async function authFetch(
+  input: string | URL,
+  init: RequestInit = {},
+): Promise<Response> {
+  const send = (token: string) =>
+    fetch(input, {
+      ...init,
+      headers: {
+        ...(init.headers as Record<string, string> | undefined),
+        ...clientVersionHeaders(),
+        Authorization: `Bearer ${token}`,
+      },
+    }).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : "unknown";
+      throw new Error(`Failed to connect to "${input}". Error: ${message}`);
+    });
+
+  const response = await send(await getAccessToken());
+  if (response.status !== 401) return response;
+
+  if (authStore.isUsingApiKey()) {
+    throw new Error(`The provided API key is not valid for "${input}".`);
+  }
+  return send(await getAccessToken({ forceRefresh: true }));
+}
+
+/**
+ * Call a Reflag API endpoint that the management SDK doesn't cover
+ * (organization discovery, multivariate variant values) and parse the JSON body.
+ */
 export async function authRequest<T = Record<string, unknown>>(
   url: string,
   options?: RequestInit & {
     params?: Record<string, ParamType | ParamType[] | null | undefined>;
   },
-  retryCount = 0,
 ): Promise<T> {
-  const { baseUrl, apiUrl } = configStore.getConfig();
-  const { token, isApiKey } = authStore.getToken(baseUrl);
+  const { apiUrl } = configStore.getConfig();
+  const { params, ...init } = options ?? {};
+  const resolvedUrl = new URL(`${apiUrl}/${url.replace(/^\//, "")}`);
 
-  if (!token) {
-    const accessToken = await waitForAccessToken(baseUrl, apiUrl);
-
-    await authStore.setToken(baseUrl, accessToken.accessToken);
-    return authRequest(url, options);
+  for (const [key, value] of Object.entries(params ?? {})) {
+    if (value === null || value === undefined) continue;
+    for (const v of Array.isArray(value) ? value : [value]) {
+      resolvedUrl.searchParams.append(key, String(v));
+    }
   }
 
-  if (url.startsWith("/")) {
-    url = url.slice(1);
-  }
-
-  const resolvedUrl = new URL(`${apiUrl}/${url}`);
-
-  if (options?.params) {
-    Object.entries(options.params).forEach(([key, value]) => {
-      if (value !== null && value !== undefined) {
-        if (Array.isArray(value)) {
-          value.forEach((v) => resolvedUrl.searchParams.append(key, String(v)));
-        } else {
-          resolvedUrl.searchParams.set(key, String(value));
-        }
-      }
-    });
-  }
-
-  let response: Response | undefined;
-
-  try {
-    response = await fetch(resolvedUrl, {
-      ...options,
-      headers: {
-        ...options?.headers,
-        Authorization: `Bearer ${token}`,
-        [CLIENT_VERSION_HEADER_NAME]: CLIENT_VERSION_HEADER_VALUE(
-          configStore.getClientVersion() ?? "unknown",
-        ),
-      },
-    });
-  } catch (error: unknown) {
-    const message =
-      error && typeof error == "object" && "message" in error
-        ? error.message
-        : "unknown";
-
-    throw new Error(`Failed to connect to "${resolvedUrl}". Error: ${message}`);
-  }
+  const response = await authFetch(resolvedUrl, init);
 
   if (!response.ok) {
-    if (response.status === 401) {
-      if (isApiKey) {
-        throw new Error(
-          `The provided API key is not valid for "${resolvedUrl}".`,
-        );
-      }
-
-      await authStore.setToken(baseUrl, null);
-
-      if (retryCount < maxRetryCount) {
-        return authRequest(url, options, retryCount + 1);
-      }
+    let data: ConstructorParameters<typeof ResponseError>[0] = {};
+    try {
+      data = await response.json();
+    } catch {
+      data = { error: { message: `Request failed with ${response.status}` } };
     }
-
-    const data = await response.json();
     throw new ResponseError(data);
   }
 
-  return response.json();
+  return response.json() as Promise<T>;
 }

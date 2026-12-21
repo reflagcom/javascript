@@ -15,7 +15,7 @@ export function stripTrailingSlash<T extends string | undefined>(str: T): T {
 
 export const successUrl = (baseUrl: string) => `${baseUrl}/cli-login/success`;
 export const errorUrl = (baseUrl: string, error: string) =>
-  `${baseUrl}/cli-login/error?error=${error}`;
+  `${baseUrl}/cli-login/error?error=${encodeURIComponent(error)}`;
 
 export const baseUrlSuffix = (baseUrl: string) => {
   return baseUrl !== DEFAULT_BASE_URL ? ` at ${chalk.cyan(baseUrl)}` : "";

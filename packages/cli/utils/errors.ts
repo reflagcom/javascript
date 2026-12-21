@@ -2,6 +2,8 @@ import { ExitPromptError } from "@inquirer/core";
 import { ErrorObject } from "ajv";
 import chalk from "chalk";
 
+import type { ReflagApiError } from "@reflag/management-sdk";
+
 export class MissingAppIdError extends Error {
   constructor() {
     super(
@@ -52,8 +54,35 @@ export class ResponseError extends Error {
   }
 }
 
+// Matched by name rather than instanceof so this module (and its tests) don't
+// load the SDK at runtime, and duplicate SDK copies still match.
+function isReflagApiError(error: unknown): error is ReflagApiError {
+  return error instanceof Error && error.name === "ReflagApiError";
+}
+
+function printValidationErrors(data: unknown) {
+  const validationErrors = (data as ResponseErrorData | undefined)
+    ?.validationErrors;
+  if (!Array.isArray(validationErrors)) return;
+  console.error(
+    validationErrors
+      .map(({ path, message }) => `  ${path.join(".") || "(body)"}: ${message}`)
+      .join("\n"),
+  );
+}
+
 export function handleError(error: unknown, tag: string): never {
   tag = chalk.bold(`\n[${tag}] error:`);
+
+  // The management SDK wraps failures from its fetch (connection errors,
+  // rejected credentials) in a generic FetchError; report the cause.
+  if (
+    error instanceof Error &&
+    error.name === "FetchError" &&
+    error.cause instanceof Error
+  ) {
+    error = error.cause;
+  }
 
   if (error instanceof ExitPromptError) {
     process.exit(0);
@@ -61,17 +90,10 @@ export function handleError(error: unknown, tag: string): never {
     console.error(
       chalk.red(tag, error.data.error?.message ?? error.data.error?.code),
     );
-
-    if (error.data.validationErrors) {
-      console.table(
-        error.data.validationErrors.map(
-          ({ path, message }: { path: string[]; message: string }) => ({
-            path: path.join("."),
-            error: message,
-          }),
-        ),
-      );
-    }
+    printValidationErrors(error.data);
+  } else if (isReflagApiError(error)) {
+    console.error(chalk.red(tag, error.message));
+    printValidationErrors(error.details);
   } else if (error instanceof Error) {
     console.error(chalk.red(tag, error.message));
 

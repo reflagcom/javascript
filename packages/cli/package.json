@@ -25,7 +25,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc && shx chmod +x dist/index.js",
+    "build": "yarn workspace @reflag/management-sdk build:dist && tsc && shx chmod +x dist/index.js",
     "reflag": "yarn build && ./dist/index.js",
     "test": "vitest run",
     "test:generated-types": "yarn workspace @reflag/flag-evaluation build && yarn workspace @reflag/node-sdk build && yarn workspace @reflag/browser-sdk build && yarn workspace @reflag/react-sdk build && yarn workspace @reflag/vue-sdk build && yarn build && node test/generated-types.mjs",
@@ -42,6 +42,7 @@
   },
   "dependencies": {
     "@inquirer/prompts": "^7.9.0",
+    "@reflag/management-sdk": "^0.3.0",
     "ajv": "^8.17.1",
     "chalk": "^5.3.0",
     "change-case": "^5.4.4",
