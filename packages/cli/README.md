@@ -183,6 +183,12 @@ npx reflag companies delete <id> [--delete-users] [--yes]
 
 `target` gives the company specific targeting for Boolean flags; `--remove` takes it away. `upsert` merges attributes as SDK tracking would; values that parse as JSON (numbers, `true`, `null`) keep their type. `delete` asks for confirmation unless you pass `--yes`.
 
+`target`, `upsert` and `delete` also take `--env-id <id>` instead of `--env`. With an app ID and no `--org-id`/`orgId`, the change is sent straight to that environment without loading the app first, so an API key with only write scopes (`write:entities` for `upsert` and `delete`, `write:flag:targeting` for `target`) works. The IDs aren't checked beforehand: a typo is reported as not found or forbidden. With an organization pinned, the environment ID is checked against the app as usual.
+
+```bash
+REFLAG_API_KEY=... npx reflag users upsert alice --app-id <app-id> --env-id <env-id> --attribute plan=pro
+```
+
 ## Global Options
 
 These options can be used with any command:

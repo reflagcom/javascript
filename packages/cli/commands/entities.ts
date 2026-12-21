@@ -13,10 +13,11 @@ import {
   upsertEntity,
 } from "../services/flags.js";
 import { configStore } from "../stores/config.js";
-import { handleError } from "../utils/errors.js";
+import { handleError, MissingAppIdError } from "../utils/errors.js";
 import {
   appIdOption,
   changeMessageOption,
+  envIdOption,
   envOption,
   legacyAppIdOption,
 } from "../utils/options.js";
@@ -74,6 +75,82 @@ async function resolveContext(tag: string, env?: string) {
   }
 }
 
+/** Where a mutation goes. `direct` targets were not checked against the app. */
+type Target = {
+  appId: string;
+  appName?: string;
+  envId: string;
+  envLabel: string;
+  direct: boolean;
+};
+
+/**
+ * Resolve the app and environment for a mutation. With `--env-id`, an app ID
+ * and no org pin, skip loading the app: the mutation endpoints accept keys
+ * with only write scopes, but `GET /apps/{appId}` needs read access. Any other
+ * selector (an environment name, the production default, or an org pin to
+ * enforce) goes through the app as before.
+ */
+async function resolveTarget(
+  tag: string,
+  env?: string,
+  envId?: string,
+): Promise<Target> {
+  if (envId === undefined) {
+    const ctx = await resolveContext(tag, env);
+    return {
+      appId: ctx.app.id,
+      appName: ctx.app.name,
+      envId: ctx.env.id,
+      envLabel: ctx.env.name,
+      direct: false,
+    };
+  }
+
+  const id = envId.trim();
+  if (configStore.getConfig("orgId") === undefined) {
+    const appId = configStore.getConfig("appId");
+    if (!appId) handleError(new MissingAppIdError(), tag);
+    return { appId, envId: id, envLabel: id, direct: true };
+  }
+
+  const app = await requireApp(tag);
+  const match = app.environments.find((environment) => environment.id === id);
+  if (!match) {
+    handleError(
+      new Error(
+        `Environment ID '${id}' was not found in app '${app.name}'. Available: ${app.environments
+          .map((environment) => `${environment.name} (${environment.id})`)
+          .join(", ")}.`,
+      ),
+      tag,
+    );
+  }
+  return {
+    appId: app.id,
+    appName: app.name,
+    envId: match.id,
+    envLabel: match.name,
+    direct: false,
+  };
+}
+
+/**
+ * Run a mutation. For a direct target, explain that a 403 or 404 may come
+ * from an unchecked app or environment ID.
+ */
+async function mutate<T>(target: Target, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    if (!target.direct || (status !== 403 && status !== 404)) throw error;
+    throw new Error(
+      `${(error as Error).message} Check the app ID '${target.appId}' and environment ID '${target.envId}', and that the API key has the scope this change needs.`,
+    );
+  }
+}
+
 function registerEntityCommands(cli: Command, kind: EntityKind) {
   const { noun, plural, title } = labels[kind];
   const command = new Command(plural).description(
@@ -85,6 +162,8 @@ function registerEntityCommands(cli: Command, kind: EntityKind) {
       .addOption(envOption)
       .addOption(appIdOption)
       .addOption(legacyAppIdOption);
+  const withMutationContext = (sub: Command) =>
+    withContext(sub).addOption(envIdOption);
 
   withContext(
     command
@@ -115,7 +194,7 @@ function registerEntityCommands(cli: Command, kind: EntityKind) {
       }),
   );
 
-  withContext(
+  withMutationContext(
     command
       .command("target")
       .description(
@@ -131,23 +210,31 @@ function registerEntityCommands(cli: Command, kind: EntityKind) {
           flagKeys: string[],
           {
             env,
+            envId,
             remove,
             message,
-          }: { env?: string; remove?: boolean; message?: string },
+          }: {
+            env?: string;
+            envId?: string;
+            remove?: boolean;
+            message?: string;
+          },
         ) => {
           const tag = `${title} Target`;
-          const ctx = await resolveContext(tag, env);
+          const target = await resolveTarget(tag, env, envId);
           const result = await step(
             tag,
-            `Updating targeting for ${noun} ${chalk.cyan(id)} in ${chalk.cyan(ctx.env.name)}...`,
+            `Updating targeting for ${noun} ${chalk.cyan(id)} in ${chalk.cyan(target.envLabel)}...`,
             () =>
-              updateEntityFlags(kind, ctx.app.id, ctx.env.id, id, {
-                updates: flagKeys.map((flagKey) => ({
-                  flagKey,
-                  specificTargetValue: remove ? null : true,
-                })),
-                changeDescription: message,
-              }),
+              mutate(target, () =>
+                updateEntityFlags(kind, target.appId, target.envId, id, {
+                  updates: flagKeys.map((flagKey) => ({
+                    flagKey,
+                    specificTargetValue: remove ? null : true,
+                  })),
+                  changeDescription: message,
+                }),
+              ),
             `${remove ? "Removed" : "Added"} specific targeting for ${flagKeys.length} flag(s).`,
           );
           const changed = new Set(flagKeys);
@@ -164,7 +251,7 @@ function registerEntityCommands(cli: Command, kind: EntityKind) {
       ),
   );
 
-  withContext(
+  withMutationContext(
     command
       .command("upsert")
       .description(
@@ -182,24 +269,28 @@ function registerEntityCommands(cli: Command, kind: EntityKind) {
           id: string,
           {
             env,
+            envId,
             name,
             attribute,
           }: {
             env?: string;
+            envId?: string;
             name?: string;
             attribute?: Record<string, Schema0>;
           },
         ) => {
           const tag = `${title} Upsert`;
-          const ctx = await resolveContext(tag, env);
+          const target = await resolveTarget(tag, env, envId);
           const result = await step(
             tag,
-            `Saving ${noun} ${chalk.cyan(id)} in ${chalk.cyan(ctx.env.name)}...`,
+            `Saving ${noun} ${chalk.cyan(id)} in ${chalk.cyan(target.envLabel)}...`,
             () =>
-              upsertEntity(kind, ctx.app.id, ctx.env.id, id, {
-                name,
-                attributes: attribute,
-              }),
+              mutate(target, () =>
+                upsertEntity(kind, target.appId, target.envId, id, {
+                  name,
+                  attributes: attribute,
+                }),
+              ),
             `Saved ${noun} ${chalk.cyan(id)}.`,
           );
           printResult(result);
@@ -207,7 +298,7 @@ function registerEntityCommands(cli: Command, kind: EntityKind) {
       ),
   );
 
-  const deleteCommand = withContext(
+  const deleteCommand = withMutationContext(
     command
       .command("delete")
       .description(`Delete a ${noun} and its data from an environment.`)
@@ -222,12 +313,18 @@ function registerEntityCommands(cli: Command, kind: EntityKind) {
       id: string,
       {
         env,
+        envId,
         yes,
         deleteUsers,
-      }: { env?: string; yes?: boolean; deleteUsers?: boolean },
+      }: {
+        env?: string;
+        envId?: string;
+        yes?: boolean;
+        deleteUsers?: boolean;
+      },
     ) => {
       const tag = `${title} Delete`;
-      const ctx = await resolveContext(tag, env);
+      const target = await resolveTarget(tag, env, envId);
       if (!yes) {
         if (!process.stdin.isTTY || isJsonOutput()) {
           handleError(
@@ -236,7 +333,9 @@ function registerEntityCommands(cli: Command, kind: EntityKind) {
           );
         }
         const confirmed = await confirm({
-          message: `Delete ${noun} ${id}${deleteUsers ? " and its users" : ""} from ${ctx.env.name} in ${ctx.app.name}?`,
+          message: target.direct
+            ? `Delete ${noun} ${id}${deleteUsers ? " and its users" : ""} from environment ${target.envId} in app ${target.appId}?`
+            : `Delete ${noun} ${id}${deleteUsers ? " and its users" : ""} from ${target.envLabel} in ${target.appName}?`,
           default: false,
         }).catch((error) => handleError(error, tag));
         if (!confirmed) {
@@ -247,10 +346,15 @@ function registerEntityCommands(cli: Command, kind: EntityKind) {
       await step(
         tag,
         `Deleting ${noun} ${chalk.cyan(id)}...`,
-        () => deleteEntity(kind, ctx.app.id, ctx.env.id, id, { deleteUsers }),
-        `Deleted ${noun} ${chalk.cyan(id)} from ${chalk.cyan(ctx.env.name)}.`,
+        () =>
+          mutate(target, () =>
+            deleteEntity(kind, target.appId, target.envId, id, {
+              deleteUsers,
+            }),
+          ),
+        `Deleted ${noun} ${chalk.cyan(id)} from ${chalk.cyan(target.envLabel)}.`,
       );
-      printResult({ deleted: id, environment: ctx.env.id });
+      printResult({ deleted: id, environment: target.envId });
     },
   );
 
