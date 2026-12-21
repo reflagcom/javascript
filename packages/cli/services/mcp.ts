@@ -40,6 +40,7 @@ export const ConfigPaths: Record<SupportedEditor, ConfigPaths> = {
     global: {
       mac: "~/Library/Application Support/Claude/claude_desktop_config.json",
       windows: "@/Claude/claude_desktop_config.json",
+      linux: "~/.config/Claude/claude_desktop_config.json",
     },
   },
   windsurf: {
@@ -88,4 +89,28 @@ export function getServersConfig(
   }
   editorConfig.mcpServers = editorConfig.mcpServers || {};
   return editorConfig.mcpServers;
+}
+
+/**
+ * Builds the MCP server entry to write for an editor. Claude Desktop's config
+ * file only runs local stdio servers, so it gets a `mcp-remote` bridge to the
+ * remote server; the other editors connect to the URL directly.
+ */
+export function buildServerEntry(editor: SupportedEditor, mcpUrl: string) {
+  if (editor === "claude") {
+    return { command: "npx", args: ["-y", "mcp-remote", mcpUrl] };
+  }
+  return { url: mcpUrl };
+}
+
+/**
+ * Whether an existing server entry is a Reflag one: named after Reflag, or
+ * pointing at the MCP URL either directly (`url`) or through a stdio bridge
+ * (`args`).
+ */
+export function isReflagEntry(key: string, entry: unknown, mcpUrl: string) {
+  if (/reflag/i.test(key)) return true;
+  if (!entry || typeof entry !== "object") return false;
+  const { url, args } = entry as { url?: unknown; args?: unknown };
+  return url === mcpUrl || (Array.isArray(args) && args.includes(mcpUrl));
 }
