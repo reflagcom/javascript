@@ -8,7 +8,7 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -39,6 +39,9 @@ const newStore = async (options = {}) => {
   await store.initialize();
   return store;
 };
+
+// Above the default pid_max, so no process has it.
+const deadOwner = `2147483646\n${hostname()}`;
 
 const age = async (path: string, ms: number) => {
   const then = new Date(Date.now() - ms);
@@ -171,7 +174,7 @@ describe("AuthStore", () => {
   it("serializes writers that recover the same dead lock", async () => {
     for (let round = 0; round < 10; round++) {
       await rm(file, { force: true });
-      await writeFile(`${file}.lock`, "2147483646");
+      await writeFile(`${file}.lock`, deadOwner);
       const stores = await Promise.all(
         Array.from({ length: 6 }, () => newStore({ lockTimeoutMs: 5000 })),
       );
@@ -186,7 +189,7 @@ describe("AuthStore", () => {
   });
 
   it("waits while another waiter reclaims a lock", async () => {
-    await writeFile(`${file}.lock`, "2147483646");
+    await writeFile(`${file}.lock`, deadOwner);
     await writeFile(`${file}.lock.reclaim`, String(process.pid));
     const store = await newStore({ lockTimeoutMs: 100 });
 
@@ -196,7 +199,7 @@ describe("AuthStore", () => {
   });
 
   it("recovers from a crash while reclaiming a lock", async () => {
-    await writeFile(`${file}.lock`, "2147483646");
+    await writeFile(`${file}.lock`, deadOwner);
     await writeFile(`${file}.lock.reclaim`, "2147483646");
     await age(`${file}.lock.reclaim`, 60_000);
     const store = await newStore({ lockTimeoutMs: 1000 });
@@ -235,13 +238,54 @@ describe("AuthStore", () => {
   });
 
   it("recovers a lock whose process has exited", async () => {
-    // Above the default pid_max, so no process has it.
-    await writeFile(`${file}.lock`, "2147483646");
+    await writeFile(`${file}.lock`, deadOwner);
     const store = await newStore({ lockTimeoutMs: 1000 });
 
     await store.setCredentials("https://a.example", session("a"));
 
     expect((await readStored()).has("https://a.example")).toBe(true);
+  });
+
+  it("doesn't reclaim a lock by pid for another host", async () => {
+    await writeFile(`${file}.lock`, "2147483646\nanother-host");
+    const store = await newStore({ lockTimeoutMs: 100 });
+
+    await expect(
+      store.setCredentials("https://a.example", session("a")),
+    ).rejects.toBeInstanceOf(LockTimeoutError);
+  });
+
+  it("recovers an abandoned lock from another host", async () => {
+    const lock = `${file}.lock`;
+    await writeFile(lock, "2147483646\nanother-host");
+    await age(lock, 60 * 60_000);
+    const store = await newStore({ lockTimeoutMs: 1000 });
+
+    await store.setCredentials("https://a.example", session("a"));
+
+    expect((await readStored()).has("https://a.example")).toBe(true);
+  });
+
+  it("doesn't save over a renewal that kept the refresh token", async () => {
+    const original = session("old", "r1");
+    const a = await newStore();
+    await a.setCredentials("https://a.example", original);
+    const b = await newStore();
+
+    const renewed = session("renewed-by-b", "r1");
+    await expect(
+      b.setCredentials("https://a.example", renewed, { expect: original }),
+    ).resolves.toBe(true);
+
+    await expect(
+      a.setCredentials("https://a.example", session("stale", "r1"), {
+        expect: original,
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      a.setCredentials("https://a.example", null, { expect: original }),
+    ).resolves.toBe(false);
+    expect((await readStored()).get("https://a.example")).toEqual(renewed);
   });
 
   it("waits for a held lock", async () => {

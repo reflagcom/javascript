@@ -8,6 +8,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
+import { hostname } from "node:os";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -81,8 +82,9 @@ export function serializeAuthFile(
 
 /**
  * Whether `current` is still the session `expected` describes: the same OAuth
- * client and refresh token. Used to commit a refresh only if no other process
- * rotated, replaced or removed the session meanwhile.
+ * client, refresh token and access token. The access token tells renewals
+ * apart when the server keeps the refresh token. Used to commit a refresh
+ * only if no other process renewed, replaced or removed the session meanwhile.
  */
 export function isSameSession(
   current: StoredCredentials | undefined,
@@ -92,8 +94,7 @@ export function isSameSession(
   return (
     current.clientId === expected.clientId &&
     current.refreshToken === expected.refreshToken &&
-    (current.refreshToken !== undefined ||
-      current.accessToken === expected.accessToken)
+    current.accessToken === expected.accessToken
   );
 }
 
@@ -239,7 +240,7 @@ export class AuthStore {
       try {
         const handle = await open(this.lockFile, "wx", 0o600);
         try {
-          await handle.writeFile(String(process.pid));
+          await handle.writeFile(`${process.pid}\n${hostname()}`);
           ({ ino } = await handle.stat());
         } finally {
           await handle.close();
@@ -270,12 +271,16 @@ export class AuthStore {
       const { ino, mtimeMs } = await stat(this.lockFile);
       const content = await readFile(this.lockFile, "utf-8");
       const age = Date.now() - mtimeMs;
-      // The owner writes its pid right after creating the file.
-      const pid = Number(content);
-      const stale =
-        Number.isInteger(pid) && pid > 0
-          ? !isRunning(pid) || age > this.abandonedLockMs
-          : age > this.staleLockMs;
+      // The owner writes its pid and host right after creating the file.
+      const [pidText = "", host] = content.split("\n");
+      const pid = Number(pidText);
+      const stale = !(Number.isInteger(pid) && pid > 0)
+        ? age > this.staleLockMs
+        : age > this.abandonedLockMs ||
+          // A pid only says something about processes on this machine. Even
+          // here, a container may not see the pid of a live owner outside it
+          // (and vice versa); it usually has a hostname of its own, though.
+          (host === hostname() && !isRunning(pid));
       return { ino, mtimeMs, content, stale };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
