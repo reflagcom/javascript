@@ -99,6 +99,17 @@ export const envOption = new Option(
   "Environment ID or name. Defaults to the app's production environment.",
 );
 
+/**
+ * An exact environment ID for entity mutations. With an app ID and no org pin
+ * the CLI skips loading the app, so keys with only write scopes work.
+ */
+export const envIdOption = new Option(
+  "--env-id <envId>",
+  "Exact environment ID. With an app ID, sends the change without loading the app first, so API keys with only write scopes work.",
+)
+  .argParser(nonBlank("environment ID"))
+  .conflicts("env");
+
 export const changeMessageOption = new Option(
   "-m, --message <message>",
   "Reason for the change, recorded in the flag's history.",
