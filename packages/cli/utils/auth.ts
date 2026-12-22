@@ -18,17 +18,29 @@ import { withoutSpinner } from "./output.js";
 
 type ParamType = string | number | boolean | Date;
 
+const API_KEY_HINT = "set REFLAG_API_KEY (or --api-key)";
+
 export class NotLoggedInError extends Error {
   constructor() {
     super(
-      "Not logged in. Run `reflag login` in an interactive terminal, or set REFLAG_API_KEY (or --api-key) for non-interactive use.",
+      `Not logged in. Run \`reflag login\` in an interactive terminal, or ${API_KEY_HINT} for non-interactive use.`,
     );
     this.name = "NotLoggedInError";
   }
 }
 
+/** `reflag login` was run where it can't sign in interactively. */
+export class LoginNeedsTerminalError extends Error {
+  constructor() {
+    super(
+      `\`reflag login\` needs an interactive terminal. In CI and other non-interactive shells, ${API_KEY_HINT} instead.`,
+    );
+    this.name = "LoginNeedsTerminalError";
+  }
+}
+
 /** Interactive sign-in needs a terminal and a browser; CI has neither. */
-function canPromptLogin() {
+export function canPromptLogin() {
   return !!process.stdin.isTTY && !process.env.CI;
 }
 

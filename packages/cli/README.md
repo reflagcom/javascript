@@ -129,7 +129,7 @@ Over SSH, or on a machine without a browser, the CLI prints the sign-in URL inst
 
 `logout` revokes the refresh token and removes the stored credentials.
 
-Commands that need a login start the same sign-in automatically in an interactive terminal. In CI or other non-interactive shells they fail immediately instead; use an API key there (see [Using in CI/CD Pipelines](#using-in-cicd-pipelines)).
+Commands that need a login start the same sign-in automatically in an interactive terminal. In CI or other non-interactive shells they, and `reflag login` itself, fail immediately instead; use an API key there (see [Using in CI/CD Pipelines](#using-in-cicd-pipelines)).
 
 ### `reflag apps`
 
