@@ -8,8 +8,10 @@ import { parse as parseJSON, stringify as stringifyJSON } from "comment-json";
 import ora, { type Ora } from "ora";
 
 import {
+  buildServerEntry,
   ConfigPaths,
   getServersConfig,
+  isReflagEntry,
   resolveConfigPath,
   SupportedEditor,
   SupportedEditors,
@@ -112,9 +114,11 @@ export const mcpAction = async (options: {
     configPathType,
   );
 
+  const mcpUrl = config.apiUrl + "/mcp";
+
   // Check for existing Reflag servers
   const existingReflagEntries = Object.keys(serversConfig).filter((key) =>
-    /reflag/i.test(key),
+    isReflagEntry(key, serversConfig[key], mcpUrl),
   );
 
   // Prompt for Add/Update
@@ -149,13 +153,8 @@ export const mcpAction = async (options: {
     }
   }
 
-  // Construct the MCP endpoint URL
-  const newEntryValue = {
-    url: config.apiUrl + "/mcp",
-  };
-
   // Update Config Object
-  serversConfig[targetEntryKey] = newEntryValue;
+  serversConfig[targetEntryKey] = buildServerEntry(selectedEditor, mcpUrl);
 
   // Write Config File
   spinner = ora(
@@ -172,11 +171,20 @@ export const mcpAction = async (options: {
       `Configuration updated successfully in ${chalk.cyan(displayConfigPath)}.`,
     );
 
-    console.log(
-      chalk.grey(
-        "You may need to restart your editor for changes to take effect.",
-      ),
-    );
+    if (selectedEditor === "claude") {
+      console.log(
+        chalk.grey(
+          "Quit and restart Claude Desktop to load the server. It runs through `npx mcp-remote`, so Node.js must be installed.\n" +
+            `Alternatively, add ${mcpUrl} as a custom connector in Claude Desktop under Settings → Connectors.`,
+        ),
+      );
+    } else {
+      console.log(
+        chalk.grey(
+          "You may need to restart your editor for changes to take effect.",
+        ),
+      );
+    }
   } catch (error) {
     spinner.fail(
       `Failed to write configuration file ${chalk.cyan(displayConfigPath)}.`,

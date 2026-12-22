@@ -242,15 +242,17 @@ Then start `claude` and run `/mcp` to sign in. For other clients, see the [MCP d
 The `mcp` command adds the Reflag MCP server to your editor's MCP configuration file.
 
 ```bash
-npx reflag mcp [--editor <cursor|vscode>] [--scope <local|global>]
+npx reflag mcp [--editor <cursor|vscode|claude|windsurf>] [--scope <local|global>]
 ```
 
 Options:
 
-- `--editor`: The editor to configure: `cursor` ([Cursor](https://www.cursor.com/)) or `vscode` ([Visual Studio Code](https://code.visualstudio.com/)). Leave it out to choose interactively.
+- `--editor`: The editor to configure: `cursor` ([Cursor](https://www.cursor.com/)), `vscode` ([Visual Studio Code](https://code.visualstudio.com/)), `claude` ([Claude Desktop](https://claude.ai/download)) or `windsurf` ([Windsurf](https://windsurf.com/)). Leave it out to choose interactively.
 - `--scope`: `local` adds the server to your project (`.cursor/mcp.json` or `.vscode/mcp.json`). `global` adds it to your user configuration.
 
 The command asks which Reflag app to connect to, then writes the configuration. Restart your editor to load the server.
+
+Claude Desktop's configuration file only runs local servers, so for `claude` the command adds a bridge that runs `npx -y mcp-remote https://app.reflag.com/api/mcp` (this needs Node.js). Quit and restart Claude Desktop to load it. Alternatively, skip the command and add `https://app.reflag.com/api/mcp` as a custom connector in Claude Desktop under Settings → Connectors.
 
 ## Using in CI/CD Pipelines
 
