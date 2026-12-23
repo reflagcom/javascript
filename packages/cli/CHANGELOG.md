@@ -1,5 +1,16 @@
 # @reflag/cli
 
+## 2.2.0
+
+### Minor Changes
+
+- df61718: Add `--env-id` to `companies`/`users` `target`, `upsert` and `delete`. With an app ID and no organization pinned, the change is sent directly without loading the app, so API keys with only write scopes can make it.
+
+### Patch Changes
+
+- 463117f: `reflag login` now fails immediately in CI and other non-interactive shells, pointing to `REFLAG_API_KEY`, instead of waiting for a browser sign-in until it times out.
+- 6e91328: `reflag mcp --editor claude` now writes a working Claude Desktop entry. Claude Desktop's config file only runs local stdio servers, so the CLI adds an `npx -y mcp-remote <url>` bridge instead of a `url` entry, recognizes an existing Reflag entry in either shape, and supports the Linux config path. After writing, it reminds you to restart Claude Desktop and mentions adding the URL as a custom connector instead.
+
 ## 2.1.0
 
 ### Minor Changes
