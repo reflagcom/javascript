@@ -1,7 +1,7 @@
 {
   "extends": "@reflag/tsconfig/library",
   "compilerOptions": {
-    "lib": [],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "outDir": "./dist/",
     "declarationDir": "./dist/types",
     "declarationMap": true
