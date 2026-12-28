@@ -83,6 +83,7 @@
     "minimatch@npm:^9.0.4": "npm:11.0.10",
     "minimatch@npm:^9.0.5": "npm:11.0.10",
     "minimatch@npm:~10.2.4": "npm:11.0.10",
+    "parse5@npm:^7.1.2": "npm:8.1.1",
     "postcss@npm:8.4.31": "npm:8.5.32",
     "postcss@npm:~8.4.32": "npm:8.5.32",
     "react": "19.1.0",
