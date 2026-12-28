@@ -38,13 +38,13 @@ Finally, if you have customized the look & feel of the Feedback component, updat
 ## Sample initialization
 
 ```ts
-import { ReflagBrowserProvider } from "@reflag/openfeature-browser-provider";
+import { ReflagBrowserSDKProvider } from "@reflag/openfeature-browser-provider";
 import { OpenFeature } from "@openfeature/web-sdk";
 
 // initialize provider
 const publishableKey = "<your-reflag-publishable-key>";
 
-const reflagProvider = new ReflagBrowserProvider({ publishableKey });
+const reflagProvider = new ReflagBrowserSDKProvider({ publishableKey });
 
 // set open feature provider and get client
 await OpenFeature.setProviderAndWait(reflagProvider);
@@ -95,11 +95,11 @@ Version 2 of the provider uses Reflag SDK v2 instead of v1.
 ## Context
 
 To convert the OpenFeature context to a Reflag appropriate context
-pass a translation function along to the `ReflagBrowserProvider` constructor
+pass a translation function along to the `ReflagBrowserSDKProvider` constructor
 like so:
 
 ```ts
-import { ReflagBrowserProvider } from "@reflag/openfeature-browser-provider";
+import { ReflagBrowserSDKProvider } from "@reflag/openfeature-browser-provider";
 import { EvaluationContext, OpenFeature } from "@openfeature/web-sdk";
 
 // initialize provider
@@ -125,7 +125,7 @@ const contextTranslator = (context?: EvaluationContext) => {
   };
 };
 
-const reflagOpenFeatureProvider = new ReflagBrowserProvider({
+const reflagOpenFeatureProvider = new ReflagBrowserSDKProvider({
   publishableKey,
   contextTranslator,
 });
@@ -143,13 +143,13 @@ The Reflag OpenFeature Provider supports the OpenFeature tracking API
 natively.
 
 ```ts
-import { ReflagBrowserProvider } from "@reflag/openfeature-browser-provider";
+import { ReflagBrowserSDKProvider } from "@reflag/openfeature-browser-provider";
 import { OpenFeature } from "@openfeature/web-sdk";
 
 // initialize provider
 const publishableKey = "<your-reflag-publishable-key>";
 
-const reflagProvider = new ReflagBrowserProvider({ publishableKey });
+const reflagProvider = new ReflagBrowserSDKProvider({ publishableKey });
 
 // set OpenFeature provider and get client
 await OpenFeature.setProviderAndWait(reflagProvider);
